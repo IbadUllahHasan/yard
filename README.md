@@ -74,4 +74,4 @@ Not connecting? The [guide](docs/GUIDE.md) has fixes.
 
 **Found a bug or have an idea?** [Tell me here](../../issues).
 
-<p align="center"><sub>A hobby project, not made by or connected to DJI. 💙</sub></p>
+<p align="center"><sub>A hobby project, not made by or connected to DJI. 💙<br><a href="LICENSE">MIT licence</a> · <a href="app/src/main/assets/NOTICES.txt">Notices for the parts it uses</a></sub></p>
