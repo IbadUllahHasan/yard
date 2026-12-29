@@ -1,0 +1,777 @@
+package yard.drone.app.ui
+
+import android.app.Application
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import yard.drone.app.audio.Cue
+import yard.drone.app.audio.FlightSound
+import yard.drone.app.audio.Loudness
+import yard.drone.app.input.Controls
+import yard.drone.app.input.Pace
+import yard.drone.app.physics.Battery
+import yard.drone.app.physics.HomePilot
+import yard.drone.app.physics.PadPilot
+import yard.drone.app.physics.ParamId
+import yard.drone.app.physics.PhysicsMode
+import yard.drone.app.physics.PhysicsParams
+import yard.drone.app.physics.ReturnPath
+import yard.drone.app.physics.Simulator
+import yard.drone.app.physics.StickFeel
+import yard.drone.app.physics.Sticks
+import yard.drone.app.physics.Wind
+import yard.drone.app.physics.bodyRadius
+import yard.drone.app.physics.climbSticks
+import yard.drone.app.physics.stopSticks
+import yard.drone.app.physics.toCamera
+import yard.drone.app.protocol.Axes
+import yard.drone.app.sim.Activity
+import yard.drone.app.sim.Aircraft
+import yard.drone.app.sim.AircraftState
+import yard.drone.app.sim.ChallengeResult
+import yard.drone.app.sim.ChaseCamera
+import yard.drone.app.sim.CrashFall
+import yard.drone.app.sim.FlightLog
+import yard.drone.app.sim.FlightSummary
+import yard.drone.app.sim.GateRace
+import yard.drone.app.sim.LandingRun
+import yard.drone.app.sim.SpeedMode
+import yard.drone.app.sim.Spot
+import yard.drone.app.usb.LinkPhase
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
+
+/** Which of the app's three screens is up. */
+enum class Screen { WELCOME, CHOOSE, FLIGHT }
+
+/**
+ * [PARKED] is before a flight and after it, on the ground with the motors off. A finished race leaves the
+ * drone hovering there. [CRASHED] is the fall after a hit.
+ */
+enum class Stage { PARKED, TAKING_OFF, FLYING, LANDING, CRASHED }
+
+/** Where the pilot looks from: the drone's own camera, or a little behind the drone. */
+internal enum class ViewFrom(val label: String) { CAMERA("Camera"), BEHIND("Behind drone") }
+
+class YardViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("yard", Context.MODE_PRIVATE)
+
+    var aircraft by mutableStateOf(AircraftState.start())
+        private set
+
+    /** Where the picture is taken from. In the camera view that is the drone's own lens. */
+    var eye by mutableStateOf(AircraftState.start())
+        private set
+    var mode by mutableStateOf(SpeedMode.NORMAL)
+        private set
+    var returnHome by mutableStateOf(false)
+        private set
+    var screen by mutableStateOf(Screen.WELCOME)
+        private set
+    var stage by mutableStateOf(Stage.PARKED)
+        private set
+    var pilot by mutableStateOf("")
+        private set
+
+    /** The flight that just ended. Reset, a map change and leaving the flight clear it. */
+    var summary by mutableStateOf<FlightSummary?>(null)
+        private set
+
+    /** The battery, from 1 down to 0. */
+    var charge by mutableFloatStateOf(1f)
+        private set
+
+    /** Whole seconds until a low battery sends the drone home. Null when it is not about to. */
+    var returnsInSeconds by mutableStateOf<Int?>(null)
+        private set
+
+    /** Something the pilot should know, for a few seconds. */
+    var notice by mutableStateOf<String?>(null)
+        private set
+    private var noticeUntilMs = 0L
+    var touch by mutableStateOf(Axes.center())
+        private set
+    var shown by mutableStateOf(Axes.center())
+        private set
+    var pace by mutableStateOf(Pace.SILENT)
+        private set
+    var phase by mutableStateOf<LinkPhase>(LinkPhase.NoDevice)
+        private set
+    internal var map by mutableStateOf(FlightMap.NEIGHBOURHOOD)
+        private set
+
+    var activity by mutableStateOf(Activity.FREE)
+        private set
+
+    /** The gate or target that is up next, counted from 0. */
+    var nextGoal by mutableIntStateOf(0)
+        private set
+    var raceSeconds by mutableFloatStateOf(0f)
+        private set
+    var landingPoints by mutableIntStateOf(0)
+        private set
+
+    /** The red flash after a hit, from 1 down to 0. */
+    var flash by mutableFloatStateOf(0f)
+        private set
+
+    /** False while the app is out of sight. */
+    var onScreen by mutableStateOf(true)
+        private set
+
+    /** Settings drawer. The flight screen opens and closes it. */
+    var sidebarOpen by mutableStateOf(false)
+        private set
+
+    /** Latest raw stick sample from the controller. */
+    var liveRemote by mutableStateOf(Axes.center())
+        private set
+
+    private var remoteAtMs: Long? = null
+    private var nowMs by mutableLongStateOf(0L)
+
+    internal val physicsParams = PhysicsParams(PhysicsMode.NORMAL)
+    private val simulator = Simulator(physicsParams, seed = 1L)
+    private val stickBuf = Sticks()
+    private val returnPath = ReturnPath()
+    private val battery = Battery()
+    private val log = FlightLog()
+    private val fall = CrashFall()
+    private val chase = ChaseCamera()
+    private var race = GateRace(emptyList())
+    private var landings = LandingRun(emptyList())
+    private var gimbalDeg = 0f
+
+    /** What the speaker plays. */
+    val sound = FlightSound()
+    private var secondsToBeep = 0.0
+
+    /** A takeoff needs the left stick to have rested first, so a held stick cannot start the next flight. */
+    private var stickRested = false
+    private var secondsOnGround = 0.0
+
+    /** The drone has its points for this target and has not left it yet. */
+    private var standsOnTarget = false
+    private var secondsToReturn = 0.0
+    private var saidLow = false
+    private var pilotKeepsFlying = false
+    private var remoteReturning = false
+
+    var physicsMode by mutableStateOf(PhysicsMode.NORMAL)
+        private set
+    /** The wind right now, gusts included, for the arrow in the top bar. */
+    var windSpeed by mutableFloatStateOf(0f)
+        private set
+    var windTowardDeg by mutableFloatStateOf(0f)
+        private set
+
+    var wind by mutableStateOf(Wind.CALM)
+        private set
+    var stickFeel by mutableStateOf(StickFeel.STANDARD)
+        private set
+    internal var units by mutableStateOf(Units.METRIC)
+        private set
+    internal var stickSize by mutableStateOf(StickSize.MEDIUM)
+        private set
+    internal var graphics by mutableStateOf(Graphics.AUTO)
+        private set
+
+    internal var viewFrom by mutableStateOf(ViewFrom.CAMERA)
+        private set
+    var loudness by mutableStateOf(Loudness.FULL)
+        private set
+
+    /** Whether the speaker has anything to do. */
+    val audible: Boolean
+        get() = screen == Screen.FLIGHT && !paused && onScreen && loudness != Loudness.OFF
+
+    /** How fast the propellers turn. 1 is a hover. */
+    val propSpeed: Float
+        get() = if (simulator.motorsOn && simulator.crash == null) (simulator.state.rpm / physicsParams.get(ParamId.HOVER_RPM)).toFloat() else 0f
+
+    /** The settings hold the flight still. */
+    val paused: Boolean
+        get() = sidebarOpen
+
+    val remoteDriving: Boolean
+        get() = pace == Pace.LIVE || pace == Pace.SLOW
+
+    fun onLink(next: LinkPhase, axes: Axes, atMs: Long) {
+        phase = next
+        if (next is LinkPhase.Connected && atMs > 0L) {
+            liveRemote = axes
+            remoteAtMs = atMs
+            pace = Pace.LIVE
+            shown = axes
+        } else {
+            liveRemote = Axes.center()
+            remoteAtMs = null
+            pace = Pace.SILENT
+        }
+    }
+
+    fun frame(dtSeconds: Float, now: Long = System.currentTimeMillis()) {
+        nowMs = now
+        val age = remoteAtMs?.let { now - it }
+        val choice = Controls.choose(if (remoteAtMs != null) liveRemote else null, age, touch)
+        pace = choice.pace
+        shown = choice.axes
+        if (screen != Screen.FLIGHT || paused) return
+        val sticks = Controls.command(choice.axes)
+        val dt = dtSeconds.coerceIn(0f, 0.05f)
+        if (now >= noticeUntilMs) notice = null
+        stickBuf.set(
+            sticks.pitch.toDouble(),
+            sticks.roll.toDouble(),
+            sticks.climb.toDouble(),
+            sticks.yaw.toDouble(),
+        )
+        val wheel = Aircraft.shape(sticks.wheel)
+        gimbalDeg = (gimbalDeg + wheel * Aircraft.GIMBAL_RATE_DEG * dt).coerceIn(LOWEST_GIMBAL_DEG, 0f)
+        val descend = stickBuf.throttle < -FIRM_STICK
+        val before = spot()
+        steer()
+        simulator.step(dt.toDouble(), stickBuf)
+        when (stage) {
+            Stage.PARKED -> Unit
+            Stage.CRASHED -> {
+                fall.step(dt.toDouble())
+                if (fall.settled) endFlight()
+            }
+            else -> follow(dt.toDouble(), descend, before)
+        }
+        publish(dt.toDouble())
+        sound.rpm = if (simulator.crash == null) simulator.state.rpm.toFloat() else 0f
+        sound.air = if (simulator.crash == null && !simulator.onGround) simulator.airSpeed.toFloat() else 0f
+    }
+
+    private fun spot() = Spot(simulator.state.x.toFloat(), simulator.state.z.toFloat(), simulator.state.y.toFloat())
+
+    /** Hands the sticks to whoever is flying: the pilot, the takeoff, the return or the landing. */
+    private fun steer() {
+        when (stage) {
+            Stage.PARKED -> {
+                if (abs(stickBuf.throttle) < SMALL_STICK) stickRested = true
+                if (stickRested && stickBuf.throttle > FIRM_STICK) takeOff()
+                stickBuf.clear()
+            }
+            Stage.TAKING_OFF -> {
+                val pilotTakesOver = stickBuf.throttle < -SMALL_STICK ||
+                    (simulator.state.clearance > LIFTED && stickBuf.moved())
+                if (pilotTakesOver || !PadPilot.takeOff(simulator.state, physicsParams, stickBuf)) stage = Stage.FLYING
+            }
+            Stage.FLYING -> if (returnHome) homeSticks()
+            Stage.LANDING -> PadPilot.land(simulator.state, physicsParams, stickBuf)
+            Stage.CRASHED -> stickBuf.clear()
+        }
+    }
+
+    private fun Sticks.moved(): Boolean = maxOf(abs(pitch), abs(roll), abs(throttle), abs(yaw)) > SMALL_STICK
+
+    /** Battery, the flight's numbers, and whether the flight is over. */
+    private fun follow(dt: Double, descend: Boolean, before: Spot) {
+        battery.drain(dt, simulator.state, physicsParams)
+        log.add(dt, simulator.state)
+        if (simulator.crash != null) {
+            fall.start(simulator.state.z, simulator.landsAt)
+            stage = Stage.CRASHED
+            returnHome = false
+            returnsInSeconds = null
+            notice = null
+            sound.cue(Cue.CRASH)
+            return
+        }
+        if (activity == Activity.GATES && !simulator.onGround && flyGates(dt, before)) return
+        if (stage == Stage.TAKING_OFF) return
+        secondsOnGround = if (simulator.onGround) secondsOnGround + dt else 0.0
+        if (activity == Activity.LANDING && secondsOnGround > STANDS_S && landOnTarget()) return
+        // Next to a target, the pilot gets a moment to lift off and try again.
+        val missed = activity == Activity.LANDING && stage == Stage.FLYING && !returnHome
+        if (missed && secondsOnGround > STANDS_S) say("Not on the target. Lift off and try again.")
+        val wait = if (!missed && (descend || returnHome || stage == Stage.LANDING)) MOTORS_STOP_S else MOTORS_IDLE_S
+        if (secondsOnGround > wait) {
+            simulator.stopMotors()
+            endFlight()
+        } else if (!simulator.onGround) {
+            watchBattery(dt)
+        }
+    }
+
+    /** True when that was the last gate. */
+    private fun flyGates(dt: Double, before: Spot): Boolean {
+        val passed = race.fly(dt, before, spot())
+        raceSeconds = race.seconds.toFloat()
+        if (!passed) return false
+        nextGoal = race.next
+        sound.cue(if (race.done) Cue.FINISH else Cue.GOOD)
+        if (race.done) endFlight()
+        return race.done
+    }
+
+    /** True while the drone stands on a target. The motors stay on, unless it was the last one. */
+    private fun landOnTarget(): Boolean {
+        if (standsOnTarget) return true
+        val points = landings.land(spot()) ?: return false
+        standsOnTarget = true
+        landingPoints = landings.points
+        nextGoal = landings.next
+        sound.cue(if (landings.done) Cue.FINISH else Cue.GOOD)
+        if (landings.done) {
+            simulator.stopMotors()
+            endFlight()
+        } else {
+            say("$points points. Push the left stick up and fly to the next target.")
+        }
+        return true
+    }
+
+    private fun beepEvery(seconds: Double, dt: Double) {
+        secondsToBeep -= dt
+        if (secondsToBeep > 0.0) return
+        secondsToBeep = seconds
+        sound.cue(Cue.BEEP)
+    }
+
+    private fun watchBattery(dt: Double) {
+        standsOnTarget = false
+        val state = simulator.state
+        val left = battery.charge
+        if (left <= Battery.LOW) beepEvery(if (stage == Stage.LANDING || returnsInSeconds != null) 1.0 else 4.0, dt)
+        if (stage == Stage.LANDING) return
+        // A drone on its way home may use the reserve.
+        val spare = if (returnHome) RETURN_MAY_USE else 0.0
+        if (left <= Battery.neededToLand(state.clearance, physicsParams) - spare) {
+            returnHome = false
+            returnsInSeconds = null
+            stage = Stage.LANDING
+            return
+        }
+        if (left <= Battery.LOW && !saidLow) {
+            saidLow = true
+            if (!returnHome) say("Battery low. Head back to the pad.")
+        }
+        val toHome = hypot(state.x - PAD_EAST, state.y - PAD_NORTH)
+        if (returnHome || pilotKeepsFlying || left > Battery.neededForReturn(toHome, state.z, physicsParams)) {
+            returnsInSeconds = null
+            return
+        }
+        secondsToReturn = if (returnsInSeconds == null) RETURN_COUNTDOWN_S else secondsToReturn - dt
+        if (secondsToReturn > 0.0) {
+            returnsInSeconds = ceil(secondsToReturn).toInt()
+        } else {
+            // Whoever stops this return wants to fly on.
+            pilotKeepsFlying = true
+            startReturn()
+        }
+    }
+
+    private fun endFlight() {
+        stage = Stage.PARKED
+        stickRested = false
+        returnHome = false
+        returnsInSeconds = null
+        notice = null
+        val ended = log.summary(1.0 - battery.charge, simulator.crash, prefs.getFloat(LONGEST, 0f))
+            .copy(challenge = challengeResult())
+        summary = ended
+        if (ended.isLongest) prefs.edit().putFloat(LONGEST, ended.longestSeconds).apply()
+    }
+
+    /** Only a race or landing run that was finished counts, and the best one of each map is kept. */
+    private fun challengeResult(): ChallengeResult? {
+        val value = when {
+            activity == Activity.GATES && race.done -> race.seconds.toFloat()
+            activity == Activity.LANDING && landings.done -> landings.points.toFloat()
+            else -> return null
+        }
+        val key = bestKey(activity)
+        val before = prefs.getFloat(key, -1f)
+        val isBest = before < 0f || if (activity == Activity.GATES) value < before else value > before
+        if (isBest) prefs.edit().putFloat(key, value).apply()
+        return ChallengeResult(activity, value, if (isBest) value else before, isBest)
+    }
+
+    private fun bestKey(activity: Activity) = "best_${activity.name}_${map.name}"
+
+    /** The best time or points on this map so far. */
+    fun best(activity: Activity): Float? = prefs.getFloat(bestKey(activity), -1f).takeIf { it >= 0f }
+
+    private fun say(text: String) {
+        notice = text
+        noticeUntilMs = nowMs + NOTICE_MS
+    }
+
+    /** Starts the motors and rises to a hover. The pilot can take over on the way. */
+    fun takeOff() {
+        if (screen != Screen.FLIGHT || stage != Stage.PARKED || summary != null) return
+        simulator.startMotors()
+        secondsOnGround = 0.0
+        stage = Stage.TAKING_OFF
+    }
+
+    /** Cancels the return that a low battery is about to start. It does not ask again on this flight. */
+    fun keepFlying() {
+        pilotKeepsFlying = true
+        returnsInSeconds = null
+    }
+
+    fun openChoice() {
+        reset()
+        screen = Screen.CHOOSE
+    }
+
+    fun openWelcome() {
+        screen = Screen.WELCOME
+    }
+
+    fun openFlight() {
+        reset()
+        screen = Screen.FLIGHT
+    }
+
+    fun namePilot(name: String) {
+        val tidy = name.trim().take(MAX_NAME)
+        if (tidy == pilot) return
+        pilot = tidy
+        prefs.edit().putString(PILOT, tidy).apply()
+    }
+
+    fun onVisible() {
+        onScreen = true
+    }
+
+    /** The app went out of sight, so a drone in the air has to wait. */
+    fun onHidden() {
+        onScreen = false
+        if (screen == Screen.FLIGHT && stage != Stage.PARKED) openSidebar()
+    }
+
+    /** Points the camera, from 0 at the horizon to −90 straight down. */
+    fun tiltCamera(degrees: Float) {
+        gimbalDeg = degrees.coerceIn(LOWEST_GIMBAL_DEG, 0f)
+        publish(0.0)
+    }
+
+    fun onTouch(axes: Axes) {
+        if (!remoteDriving) touch = axes
+    }
+
+    fun onRemoteMode(next: SpeedMode) {
+        mode = next
+        if (physicsMode == PhysicsMode.ATTI) return
+        val mapped = physicsOf(next)
+        if (mapped != physicsMode) applyPreset(mapped)
+    }
+
+    fun selectMode(next: SpeedMode) {
+        if (remoteDriving) return
+        mode = next
+        if (physicsMode == PhysicsMode.ATTI) return
+        val mapped = physicsOf(next)
+        if (mapped != physicsMode) applyPreset(mapped)
+    }
+
+    /** ATTI has no position hold: the drone coasts and drifts with the wind until the pilot stops it. */
+    fun allowCoasting(on: Boolean) {
+        applyPreset(if (on) PhysicsMode.ATTI else physicsOf(mode))
+    }
+
+    fun selectWind(next: Wind) {
+        wind = next
+        next.applyTo(physicsParams)
+        save("wind", next)
+    }
+
+    fun selectStickFeel(next: StickFeel) {
+        stickFeel = next
+        loadParams()
+        save("stick_feel", next)
+    }
+
+    internal fun selectUnits(next: Units) {
+        units = next
+        save("units", next)
+    }
+
+    internal fun selectStickSize(next: StickSize) {
+        stickSize = next
+        save("stick_size", next)
+    }
+
+    internal fun selectGraphics(next: Graphics) {
+        graphics = next
+        save("graphics", next)
+    }
+
+    internal fun selectView(next: ViewFrom) {
+        viewFrom = next
+        chase.reset(aircraft.yawDeg)
+        publish(0.0)
+        save("view", next)
+    }
+
+    fun selectLoudness(next: Loudness) {
+        loudness = next
+        sound.loudness = next
+        save("sound", next)
+    }
+
+    fun selectActivity(next: Activity) {
+        if (next == activity) return
+        activity = next
+        save("activity", next)
+        reset()
+    }
+
+    private fun save(key: String, value: Enum<*>) = prefs.edit().putString(key, value.name).apply()
+
+    private inline fun <reified T : Enum<T>> saved(key: String, fallback: T): T {
+        val name = prefs.getString(key, null)
+        return enumValues<T>().firstOrNull { it.name == name } ?: fallback
+    }
+
+    /** The remote repeats this many times a second, so only a change is a press. */
+    fun onRemoteReturn(returning: Boolean) {
+        if (returning == remoteReturning) return
+        remoteReturning = returning
+        if (returning) startReturn() else returnHome = false
+    }
+
+    fun onRemoteFunction() {
+        if (screen == Screen.FLIGHT) toggleSidebar()
+    }
+
+    fun onRemoteCameraMode() {
+        if (screen == Screen.FLIGHT) reset()
+    }
+
+    /** With the remote flying, the screen can still stop a return, because a low battery may have started it. */
+    fun toggleReturnHome() {
+        if (returnHome) returnHome = false else if (!remoteDriving) startReturn()
+    }
+
+    private fun startReturn() {
+        if (simulator.onGround || (stage != Stage.FLYING && stage != Stage.TAKING_OFF)) return
+        stage = Stage.FLYING
+        returnPath.reset()
+        notice = null
+        returnsInSeconds = null
+        returnHome = true
+    }
+
+    /** Puts the drone on the pad with a full battery, ready for a new flight. */
+    fun reset() {
+        simulator.reset()
+        park()
+        sidebarOpen = false
+    }
+
+    private fun useWorld() {
+        val world = builtWorld(map)
+        simulator.obstacles = world.obstacles
+        simulator.ground = world.terrain
+    }
+
+    private fun park() {
+        stage = Stage.PARKED
+        stickRested = false
+        returnHome = false
+        notice = null
+        returnsInSeconds = null
+        summary = null
+        saidLow = false
+        pilotKeepsFlying = false
+        battery.fill()
+        log.clear()
+        flash = 0f
+        val course = courseOf(map)
+        race = GateRace(course.gates)
+        landings = LandingRun(course.targets)
+        standsOnTarget = false
+        nextGoal = 0
+        raceSeconds = 0f
+        landingPoints = 0
+        gimbalDeg = 0f
+        touch = Axes.center()
+        chase.reset(0f)
+        publish(0.0)
+    }
+
+    internal fun selectMap(next: FlightMap) {
+        if (next == map) return
+        map = next
+        save("map", next)
+        useWorld()
+        simulator.reset()
+        park()
+    }
+
+    /** Opens the settings sidebar. The flight screen can call this. */
+    fun openSidebar() {
+        sidebarOpen = true
+    }
+
+    /** Closes the settings sidebar. The flight screen can call this. */
+    fun closeSidebar() {
+        sidebarOpen = false
+    }
+
+    /** Opens the sidebar when it is closed, and closes it when it is open. */
+    fun toggleSidebar() {
+        sidebarOpen = !sidebarOpen
+    }
+
+    /** On-screen knobs follow the hand. Sideways is reversed for the aircraft only. */
+    fun sticksOnScreen(): Axes = if (remoteDriving) liveRemote else touch
+
+    init {
+        loadPhysics()
+        map = saved("map", FlightMap.NEIGHBOURHOOD)
+        activity = saved("activity", Activity.FREE)
+        viewFrom = saved("view", ViewFrom.CAMERA)
+        loudness = saved("sound", Loudness.FULL)
+        sound.loudness = loudness
+        pilot = prefs.getString(PILOT, null).orEmpty()
+        useWorld()
+        reset()
+    }
+
+    private fun loadPhysics() {
+        dropOldSliderValues()
+        wind = saved("wind", Wind.CALM)
+        stickFeel = saved("stick_feel", StickFeel.STANDARD)
+        units = saved("units", Units.METRIC)
+        stickSize = saved("stick_size", StickSize.MEDIUM)
+        graphics = saved("graphics", Graphics.AUTO)
+        physicsMode = saved("phys_mode", PhysicsMode.NORMAL)
+        if (physicsMode != PhysicsMode.ATTI) mode = speedOf(physicsMode)
+        loadParams()
+    }
+
+    /** Before 1.4, every flight number had a slider. Those saved numbers are no longer read. */
+    private fun dropOldSliderValues() {
+        val old = prefs.all?.keys.orEmpty().filter { it.startsWith("ph_") || it == "phys_unlock" }
+        if (old.isEmpty()) return
+        val edit = prefs.edit()
+        for (key in old) edit.remove(key)
+        edit.apply()
+    }
+
+    private fun loadParams() {
+        physicsParams.load(physicsMode)
+        stickFeel.applyTo(physicsParams)
+        wind.applyTo(physicsParams)
+    }
+
+    private fun applyPreset(next: PhysicsMode) {
+        physicsMode = next
+        loadParams()
+        save("phys_mode", next)
+    }
+
+    /** Climbs over whatever is between the drone and the pad. True while it has the sticks. */
+    private fun clearTheWay(): Boolean {
+        val move = returnPath.next(
+            simulator.state,
+            PAD_EAST,
+            PAD_NORTH,
+            physicsParams.bodyRadius(),
+            simulator.obstacles,
+            simulator.ground,
+        )
+        if (move == ReturnPath.Move.GO) return false
+        val atti = physicsMode == PhysicsMode.ATTI || simulator.state.attiFallback
+        if (move == ReturnPath.Move.CLIMB) {
+            climbSticks(stickBuf, simulator.state, atti, simulator.obstacles)
+        } else {
+            stopSticks(stickBuf, simulator.state, atti)
+        }
+        if (move == ReturnPath.Move.BLOCKED) {
+            returnHome = false
+            say(returnBlockedMessage(returnPath.overhead))
+        }
+        return true
+    }
+
+    private fun homeSticks() {
+        if (clearTheWay()) return
+        HomePilot.steer(simulator.state, physicsParams, PAD_EAST, PAD_NORTH, stickBuf)
+    }
+
+    private fun publish(dt: Double) {
+        val pose = simulator.state.toCamera()
+        val falling = simulator.crash != null
+        aircraft = AircraftState(
+            x = pose.x,
+            y = if (falling) fall.up.toFloat() else pose.y,
+            z = pose.z,
+            vx = pose.vx,
+            vy = pose.vy,
+            vz = pose.vz,
+            yawDeg = pose.yawDeg,
+            yawRate = pose.yawRateDeg,
+            gimbalDeg = gimbalDeg,
+            homeX = PAD_EAST.toFloat(),
+            homeZ = PAD_NORTH.toFloat(),
+            pitchDeg = if (falling) fall.pitchDeg.toFloat() else pose.pitchDeg,
+            rollDeg = if (falling) fall.rollDeg.toFloat() else pose.rollDeg,
+            floor = pose.floor,
+        )
+        flash = if (falling) fall.flash else 0f
+        eye = if (viewFrom == ViewFrom.BEHIND) {
+            chase.follow(dt, aircraft) { x, y, z -> simulator.isClear(x, z, y, room = 0.25) }
+        } else {
+            aircraft.copy(
+                // On the ground the lens is still a hand's width up.
+                y = maxOf(aircraft.y, simulator.landsAt.toFloat() + LENS_HEIGHT),
+                gimbalDeg = (gimbalDeg + if (falling) fall.pitchDeg.toFloat() else 0f).coerceIn(-90f, 90f),
+                leanDeg = if (falling) fall.rollDeg.toFloat() else 0f,
+            )
+        }
+        charge = battery.charge.toFloat()
+        windSpeed = simulator.windSpeed.toFloat()
+        windTowardDeg = simulator.windTowardDeg.toFloat()
+    }
+
+    private fun physicsOf(mode: SpeedMode): PhysicsMode = when (mode) {
+        SpeedMode.SPORT -> PhysicsMode.SPORT
+        SpeedMode.NORMAL -> PhysicsMode.NORMAL
+        SpeedMode.CINE -> PhysicsMode.CINE
+    }
+
+    private fun speedOf(mode: PhysicsMode): SpeedMode = when (mode) {
+        PhysicsMode.SPORT -> SpeedMode.SPORT
+        PhysicsMode.CINE -> SpeedMode.CINE
+        PhysicsMode.ATTI, PhysicsMode.NORMAL -> SpeedMode.NORMAL
+    }
+
+    internal companion object {
+        /** The pad is in the middle of every map. */
+        private const val PAD_EAST = 0.0
+        private const val PAD_NORTH = 0.0
+        private const val NOTICE_MS = 6000L
+        private const val PILOT = "pilot"
+        private const val LONGEST = "longest_seconds"
+        const val MAX_NAME = 20
+        private const val LOWEST_GIMBAL_DEG = -90f
+        private const val LENS_HEIGHT = 0.14f
+        private const val SMALL_STICK = 0.1
+        private const val FIRM_STICK = 0.5
+        private const val LIFTED = 0.3
+
+        /** On the ground, the motors stop this soon when the drone was told to come down, or left alone. */
+        private const val MOTORS_STOP_S = 0.7
+        private const val MOTORS_IDLE_S = 4.0
+
+        /** Standing this long on a target counts as a landing. */
+        private const val STANDS_S = 0.4
+        private const val RETURN_COUNTDOWN_S = 10.0
+        private const val RETURN_MAY_USE = 0.03
+    }
+}

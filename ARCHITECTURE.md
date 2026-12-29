@@ -1,0 +1,53 @@
+# Architecture
+
+The picture stays on the existing camera: y is up, and the ground is x/z. Flight physics lives in `yard.drone.app.physics` and uses east, north, and up. `DroneState.toCamera()` and `Simulator.adoptCamera` are the only axis conversion.
+
+## Stick path
+
+`StickFrame` still normalizes the remote. Right on a stick is right for the aircraft, on the remote and on screen, with nothing to configure. `Controls.command` is still the blend. `YardViewModel.frame` reads that blend, steps `Simulator`, and writes an `AircraftState` for the picture. Gimbal rate stays on `Aircraft.shape` and `Aircraft.GIMBAL_RATE_DEG`. The DUML codec, USB session, and stick parser are unchanged.
+
+## Picture
+
+`FlightScene` draws the flight picture with [Filament](https://github.com/google/filament) on a `SurfaceView` that lies under the Compose readouts. The surface keeps its size when the settings open, and only the viewport on it narrows. The home arrow and the crosshair are still drawn by Compose, with `cameraPoint`. A test holds `cameraPoint` and the 3D camera to the same view.
+
+A map is a `BuiltWorld`: flat pieces from `WorldBuilder`, obstacles, and minimap marks. `meshParts` cuts the pieces into 100 m stretches, so that whatever is outside the picture is skipped. All of them use one material, `materials/world.mat`. Nothing is loaded from picture or model files: the sky with its clouds comes from `Sky`, and maps and sky are worked out off the main thread.
+
+The scene is right-handed, so its z is the map's z the other way around. `cameraAxes` and `meshParts` are the only places that turn it.
+
+`Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto. It lowers the resolution in steps, then drops the shadows, and tries the way back up when the picture has been smooth for a while.
+
+## Physics
+
+`Simulator` integrates at a fixed 2 ms. `PhysicsParams` holds one preset (`Sport`, `Normal`, `Cine`, or `ATTI`). `StickFeel` and `Wind` adjust it. `ParamCatalog` lists every number with its unit and where it came from. The core has no `android.*` imports.
+
+`ATTI` is a physics preset. The remote Sport/Normal/Cine switch updates that preset only when the preset is not `ATTI`, so a button frame cannot clear `ATTI`.
+
+## A flight
+
+`YardViewModel.screen` is the welcome screen, the map choice or the flight. Only the flight steps the simulator, and not while the menu is open. Behind the other two, `tourView` moves the camera around the pad.
+
+`aircraft` is where the drone is, and `eye` is where the picture is taken from. They differ after a hit, when `CrashFall` moves the camera, and in the view from behind, which `ChaseCamera` works out. Everything drawn over the picture is placed with `eye`.
+
+`Stage` says who has the sticks. `PARKED` lets nobody. `TAKING_OFF` and `LANDING` belong to `PadPilot`, and in `FLYING` the pilot has them, or `HomePilot` during a return. `CRASHED` is the fall after a hit. All of them move the drone with sticks, as a pilot would. `Battery` and `FlightLog` read the drone's state after each step. When the motors stop, or something is hit, `FlightSummary` is what the end card shows. The pilot name and the longest landed flight are kept in the `yard` preferences.
+
+The remote repeats its return button's state many times a second, so the view model acts only when it changes.
+
+`Activity` is a free flight, a gate race or precision landing. `GateRace` and `LandingRun` keep count, and `courseOf` has the gates and targets of each map. `FlightScene` holds each of them twice, as the next one and as a later one, and swaps them as the pilot gets on.
+
+`FlightSound` carries what the flight sounds like to the thread that plays it. `Synth` turns that into samples, and only `playFlight` touches Android.
+
+`TiltSlider` sets the same camera angle that the remote's wheel turns.
+
+## Settings
+
+`FlightSettings` is drawn inside the existing `SettingsSidebar`. It holds wind, stick feel, on-screen stick size, view, sound, units, graphics and the ATTI switch, stored by name in the `yard` preferences. Before 1.4 every number had a slider, and values saved from those are deleted at launch.
+
+Return-to-home is not part of the physics step. The view model asks `HomePilot` for stick positions each frame. `HomePilot` slows the approach so the aircraft can stop over the pad, then descends when it is close and slow. `ReturnPath` runs first. When a house, tree or pole is on the straight line to the pad, it stops the aircraft and climbs over, and `HomePilot` gets the sticks once the line is clear.
+
+## Ground
+
+`Terrain` gives the height of the land and the level of the water. Homes and City are `FlatLand`. Lake and Coast each fill a `HeightField` from a formula, and `addTerrain` draws the same triangles that the simulator stands on. The pad is at height 0 everywhere. `DroneState.floor` is whatever is right below: the land, or a roof or deck from the obstacle list.
+
+## Collisions
+
+`WorldBuilder` records an `Obstacle` for each house, tree, pole, car and so on as it draws it, so the picture and the solid shapes come from the same numbers. The pad is drawn but is not an obstacle. The view model hands the map's list to `Simulator`, which checks it every 2 ms step. `ObstacleGrid` narrows that check to the few obstacles nearby. A hit sets `Simulator.crash`, which ends the flight, and the aircraft stays put until a new one.

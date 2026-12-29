@@ -1,0 +1,68 @@
+// The one material every map is drawn with. See materials/README.md for how to rebuild it.
+//
+// custom0 is the finish of a surface: x roughness, y how far it sways, z speckle strength, w speckle size.
+material {
+    name : World,
+    shadingModel : lit,
+    blending : opaque,
+    requires : [ color, custom0 ],
+    parameters : [
+        // xy is the way the wind pushes times its strength (z of the scene in y), z is the time in seconds.
+        { type : float4, name : wind }
+    ],
+    variables : [ finish ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 finish = getCustom0();
+        material.finish = finish;
+        if (finish.y > 0.0) {
+            highp vec3 at = getUserWorldFromWorldMatrix()[3].xyz + material.worldPosition.xyz;
+            highp float time = materialParams.wind.z;
+            // Trees a few meters apart are out of step with each other.
+            highp float phase = dot(at.xz, vec2(0.21, 0.17));
+            float bend = 0.55 + 0.45 * sin(time * 1.7 + phase);
+            float flutter = 0.18 * sin(time * 5.3 + phase * 7.0 + at.y * 1.9);
+            material.worldPosition.xz += materialParams.wind.xy * finish.y * (bend + flutter);
+        }
+    }
+}
+
+fragment {
+    highp float hash(highp vec2 p) {
+        highp vec3 q = fract(vec3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+    }
+
+    highp float speckle(highp vec2 p) {
+        highp vec2 cell = floor(p);
+        highp vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+            mix(hash(cell), hash(cell + vec2(1.0, 0.0)), f.x),
+            mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), f.x),
+            f.y);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec4 finish = variable_finish;
+        vec3 color = getColor().rgb;
+        color = color * (color * (color * 0.305306011 + 0.682171111) + 0.012522878);
+        if (finish.z > 0.0) {
+            highp vec2 at = getUserWorldPosition().xz;
+            float away = length(getWorldPosition() - getWorldCameraPosition());
+            // Fine speckle would only shimmer from far off, so each size fades out in turn.
+            float fine = (speckle(at * finish.w * 16.0) - 0.5) * clamp(1.0 - away / 30.0, 0.0, 1.0);
+            float middle = (speckle(at * finish.w * 2.5) - 0.5) * clamp(1.0 - away / 140.0, 0.0, 1.0);
+            float broad = speckle(at * 0.045) - 0.5;
+            color *= 1.0 + finish.z * (1.1 * fine + 0.8 * middle + 0.7 * broad);
+        }
+        material.baseColor.rgb = color;
+        material.roughness = finish.x;
+        material.metallic = 0.0;
+        material.reflectance = 0.5;
+    }
+}

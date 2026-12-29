@@ -1,0 +1,320 @@
+package yard.drone.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import yard.drone.app.physics.Battery
+import yard.drone.app.sim.Activity
+import yard.drone.app.sim.AircraftState
+import yard.drone.app.sim.ChallengeResult
+import yard.drone.app.sim.FlightSummary
+import yard.drone.app.sim.LandingRun
+import yard.drone.app.sim.Spot
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.tan
+
+private val LowRed = Color(0xFFFF5B5B)
+
+/** The battery in the top bar. It turns red when it is low. */
+@Composable
+internal fun BatteryReading(charge: Float) {
+    val color = if (charge <= Battery.LOW) LowRed else Color.White
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, end = 10.dp)) {
+        Canvas(Modifier.size(width = 22.dp, height = 11.dp)) {
+            val line = 1.5.dp.toPx()
+            val body = size.width - 2.5.dp.toPx()
+            val corner = CornerRadius(2.dp.toPx())
+            drawRoundRect(
+                color, Offset(line / 2f, line / 2f), Size(body - line, size.height - line), corner, Stroke(line),
+            )
+            drawRect(color, Offset(body, size.height * 0.3f), Size(size.width - body, size.height * 0.4f))
+            val room = body - 4f * line
+            drawRect(color, Offset(2f * line, 2f * line), Size(room * charge, size.height - 4f * line))
+        }
+        Text(
+            percent(charge),
+            color = color,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.padding(start = 5.dp),
+        )
+    }
+}
+
+internal fun percent(share: Float): String = "${(share * 100f).roundToInt()}%"
+
+/** Where a finger on the slider points the camera: the horizon at the top, straight down at the bottom. */
+internal fun tiltAt(y: Float, height: Float, inset: Float): Float {
+    val travel = (height - 2f * inset).coerceAtLeast(1f)
+    return -90f * ((y - inset) / travel).coerceIn(0f, 1f)
+}
+
+/** Tilts the camera, as the remote's wheel does. The knob follows the wheel too. */
+@Composable
+internal fun TiltSlider(degrees: Float, onTilt: (Float) -> Unit, modifier: Modifier) {
+    val tilt by rememberUpdatedState(onTilt)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(
+            Modifier
+                .size(width = 44.dp, height = 170.dp)
+                .semantics {
+                    contentDescription = "Camera tilt"
+                    progressBarRangeInfo = ProgressBarRangeInfo(degrees, -90f..0f)
+                    setProgress { tilt(it); true }
+                }
+                .pointerInput(Unit) {
+                    val inset = TiltInset.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        tilt(tiltAt(down.position.y, size.height.toFloat(), inset))
+                        drag(down.id) { change ->
+                            tilt(tiltAt(change.position.y, size.height.toFloat(), inset))
+                            change.consume()
+                        }
+                    }
+                },
+        ) {
+            val inset = TiltInset.toPx()
+            val x = size.width / 2f
+            val travel = size.height - 2f * inset
+            val shade = Color(0x66101418)
+            drawLine(shade, Offset(x, inset), Offset(x, inset + travel), 6.dp.toPx())
+            drawLine(Color.White, Offset(x, inset), Offset(x, inset + travel), 2.dp.toPx())
+            for (mark in 0..2) {
+                val y = inset + travel * mark / 2f
+                drawLine(Color.White, Offset(x - 5.dp.toPx(), y), Offset(x + 5.dp.toPx(), y), 2.dp.toPx())
+            }
+            val knob = Offset(x, inset + travel * (degrees / -90f))
+            drawCircle(shade, 11.dp.toPx(), knob)
+            drawCircle(Color.White, 9.dp.toPx(), knob)
+        }
+        Text(
+            "${degrees.roundToInt()}°",
+            color = Color.White,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+private val TiltInset = 14.dp
+
+/** Whatever the pilot has to read or answer now, in the middle of the picture. One thing at a time. */
+@Composable
+internal fun FlightMessage(model: YardViewModel, modifier: Modifier) {
+    val ended = model.summary
+    val countdown = model.returnsInSeconds
+    val notice = model.notice
+    when {
+        ended != null -> SummaryCard(ended, model.pilot, model.units, model::reset, model::openChoice, modifier)
+        model.paused -> Unit
+        model.stage == Stage.CRASHED -> Unit
+        model.stage == Stage.PARKED -> Note(startLine(model.activity), modifier)
+        model.stage == Stage.LANDING -> Note("Battery almost empty. Landing here. Steer with the right stick.", modifier)
+        countdown != null -> Column(
+            modifier.background(Panel, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Battery low. Returning home in $countdown s.", color = Color.White, fontWeight = FontWeight.SemiBold)
+            WhiteButton("Keep flying", model::keepFlying)
+        }
+        notice != null -> Note(notice, modifier)
+    }
+}
+
+@Composable
+private fun Note(text: String, modifier: Modifier) {
+    Text(
+        text,
+        color = Color.White,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .widthIn(max = 280.dp)
+            .background(Panel, RoundedCornerShape(8.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    )
+}
+
+/** Stays up until the pilot picks what comes next, so what ended the flight cannot be missed. */
+@Composable
+private fun SummaryCard(
+    flight: FlightSummary,
+    pilot: String,
+    units: Units,
+    onAgain: () -> Unit,
+    onLeave: () -> Unit,
+    modifier: Modifier,
+) {
+    Column(
+        modifier
+            .background(Color(0xE6101418), RoundedCornerShape(12.dp))
+            .border(2.dp, if (flight.crash == null) LiveGreen else NotConnectedRed, RoundedCornerShape(12.dp))
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            summaryTitle(flight, pilot),
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            val points = flight.challenge?.takeIf { it.activity == Activity.LANDING }
+            if (points != null) Figure("Points", "${points.value.roundToInt()}")
+            Figure("Time", if (flight.challenge?.activity == Activity.GATES) raceClock(flight.challenge.value) else clock(flight.seconds))
+            Figure("Distance", units.distance(flight.meters))
+            Figure("Highest", units.distance(flight.highest))
+            Figure("Top speed", units.speed(flight.topSpeed))
+            Figure("Battery used", if (flight.batteryUsed < 0.01f) "<1%" else percent(flight.batteryUsed))
+        }
+        Text(flight.challenge?.let { bestLine(it) } ?: longestLine(flight), color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            WhiteButton("Fly again", onAgain)
+            Button(
+                onClick = onLeave,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2E), contentColor = Color.White),
+            ) { Text("Change flight", fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+@Composable
+private fun Figure(name: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(name, color = Muted, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+        Text(value, color = Color.White, maxLines = 1, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+internal fun WhiteButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Ink),
+    ) { Text(label, fontWeight = FontWeight.Bold) }
+}
+
+internal fun summaryTitle(flight: FlightSummary, pilot: String): String = when {
+    flight.crash != null -> crashMessage(flight.crash)
+    flight.challenge?.activity == Activity.GATES -> "All gates in ${raceClock(flight.challenge.value)}"
+    flight.challenge?.activity == Activity.LANDING -> "${flight.challenge.value.roundToInt()} of ${LandingRun.MOST * 3} points"
+    pilot.isEmpty() -> "Landed"
+    else -> "Landed. Nice flying, $pilot"
+}
+
+internal fun longestLine(flight: FlightSummary): String = when {
+    flight.isLongest -> "Your longest flight so far"
+    flight.longestSeconds > 0f -> "Longest flight with a landing: ${clock(flight.longestSeconds)}"
+    else -> "Land the drone to set a longest flight"
+}
+
+internal fun clock(seconds: Float): String {
+    val whole = seconds.toInt()
+    return "%d:%02d".format(whole / 60, whole % 60)
+}
+
+/** To a tenth of a second, for races. */
+internal fun raceClock(seconds: Float): String {
+    val tenths = (seconds * 10f).toInt()
+    return "%d:%02d.%d".format(tenths / 600, tenths / 10 % 60, tenths % 10)
+}
+
+internal fun startLine(activity: Activity): String = when (activity) {
+    Activity.FREE -> "Tap Take off, or push the left stick up."
+    Activity.GATES -> "Fly through the orange gates in order. The clock starts when you take off."
+    Activity.LANDING -> "Land on the orange targets, as close to the middle as you can. Take off to begin."
+}
+
+internal fun bestLine(result: ChallengeResult): String {
+    val best = if (result.activity == Activity.GATES) raceClock(result.best) else "${result.best.roundToInt()} points"
+    return if (result.isBest) "Your best on this map so far" else "Your best on this map: $best"
+}
+
+/** The gate or target to fly to next. Null in a free flight and after the last one. */
+internal fun YardViewModel.goal(): Spot? = when (activity) {
+    Activity.FREE -> null
+    Activity.GATES -> courseOf(map).gates.getOrNull(nextGoal)?.at
+    Activity.LANDING -> courseOf(map).targets.getOrNull(nextGoal)
+}
+
+/** How the race or the landing run is going. */
+@Composable
+internal fun ChallengeReading(model: YardViewModel, modifier: Modifier) {
+    if (model.activity == Activity.FREE || model.summary != null || model.sidebarOpen) return
+    val course = courseOf(model.map)
+    val race = model.activity == Activity.GATES
+    val count = if (race) course.gates.size else course.targets.size
+    val number = (model.nextGoal + 1).coerceAtMost(count)
+    Text(
+        if (race) "Gate $number of $count   ${raceClock(model.raceSeconds)}" else "Target $number of $count   ${model.landingPoints} points",
+        color = Color.White,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier.background(Panel, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+    )
+}
+
+/** A mark over the next gate or target, or an arrow at the edge when it is out of the picture. */
+internal fun DrawScope.drawGoal(goal: Spot, eye: AircraftState) {
+    val seen = cameraPoint(goal.x, goal.y, goal.z, eye.x, eye.y, eye.z, eye.yawDeg, eye.gimbalDeg) ?: return
+    val arrow = homeArrow(seen, size.width, size.height, CAMERA_FOV_H_RADIANS)
+    if (arrow != null) {
+        drawHomeArrow(arrow, GoalOrange)
+        return
+    }
+    val focal = size.width / 2f / tan(CAMERA_FOV_H_RADIANS / 2.0).toFloat()
+    val depth = max(seen.z, 0.2f)
+    // Close by, the gate itself is plain to see.
+    if (depth < 8f) return
+    val x = size.width / 2f + seen.x / depth * focal
+    val y = size.height / 2f - (seen.y + 3.4f) / depth * focal
+    val half = 7.dp.toPx()
+    val mark = Path().apply {
+        moveTo(x, y)
+        lineTo(x - half, y - 1.4f * half)
+        lineTo(x + half, y - 1.4f * half)
+        close()
+    }
+    drawPath(mark, GoalOrange)
+    drawPath(mark, Ink.copy(alpha = 0.55f), style = Stroke(2f))
+}

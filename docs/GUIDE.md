@@ -1,0 +1,38 @@
+# Guide
+
+## Fly with a DJI RC-N1 remote
+
+1. Turn the remote on. Leave the drone off.
+2. Unplug the short clamp cable. That one is for the usual flying app.
+3. Plug a USB-C data cable into the port on the bottom of the remote, between the sticks, and into your phone.
+4. Open Yard, tap **Start**, then tap **Not connected**. Allow USB access if Android asks.
+5. Tap **Fly** and move a stick. The stick on the screen should move with it, and the line should say **Live**.
+
+If it doesn't connect:
+
+- Use a data cable. Some cables only charge.
+- If Android only offers charging, add a USB-C OTG adapter on the phone side.
+- If the line says **Slow**, the remote is still in control. The sticks on the screen take over after a second with no messages from the remote.
+
+The phone does not charge from the remote.
+
+## Controls
+
+- **Left stick:** climb, descend and turn. **Right stick:** forward, back and sideways. Let go of both to hover.
+- **Slider on the right edge:** tilts the camera.
+- **Cine, Normal, Sport:** slow, medium and fast.
+- **Return home:** climbs over anything in the way, flies back to the pad and lands.
+- **Menu button:** pauses the flight.
+
+You can land on flat roofs, decks and gentle slopes. Hitting anything solid, or the water, ends the flight.
+
+## Build it yourself
+
+You need JDK 17 or newer and Android SDK platform 35, with `ANDROID_HOME` pointing at the SDK.
+
+```bash
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
+```
+
+The install file is `app/build/outputs/apk/debug/app-debug.apk`. It is signed with your own key, so uninstall the released Yard before you install it.

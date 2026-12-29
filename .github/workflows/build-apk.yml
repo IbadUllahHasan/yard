@@ -1,0 +1,115 @@
+name: Build the phone app
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run the tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android 35
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Test Yard
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+  apk:
+    name: Build install file
+    # Nothing is published when a test fails, or from a pull request.
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HAS_KEY: ${{ secrets.YARD_KEY != '' && secrets.YARD_KEY_PASSWORD != '' }}
+    steps:
+      # A file signed with any other key could not update an installed Yard.
+      - name: Say so when there is no release key
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::No release key in the repository secrets, so nothing is published."
+
+      - name: Get the code
+        if: env.HAS_KEY == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        if: env.HAS_KEY == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android
+        if: env.HAS_KEY == 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android 35
+        if: env.HAS_KEY == 'true'
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build Yard
+        if: env.HAS_KEY == 'true'
+        env:
+          KEY: ${{ secrets.YARD_KEY }}
+          YARD_KEY_PASSWORD: ${{ secrets.YARD_KEY_PASSWORD }}
+        run: |
+          export YARD_KEY_FILE="$RUNNER_TEMP/yard.jks"
+          echo "$KEY" | base64 -d > "$YARD_KEY_FILE"
+          ./gradlew :app:assembleRelease --no-daemon
+          rm "$YARD_KEY_FILE"
+
+      - name: Name the install file
+        if: env.HAS_KEY == 'true'
+        id: apk
+        run: |
+          version=$(sed -n 's/.*const val APP_VERSION = "\([^"]*\)".*/\1/p' app/src/main/java/yard/drone/app/ui/YardApp.kt)
+          test -n "$version"
+          file="yard-${version}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$file"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+
+      - name: Put the install file on the release page
+        if: env.HAS_KEY == 'true'
+        uses: ncipollo/release-action@v1
+        with:
+          tag: yard-${{ steps.apk.outputs.version }}
+          commit: ${{ github.sha }}
+          name: Yard ${{ steps.apk.outputs.version }}
+          body: |
+            On your Android phone, download yard-${{ steps.apk.outputs.version }}.apk from this page and open it.
+            Allow the install when Android asks. The app icon is Yard.
+          artifacts: ${{ steps.apk.outputs.file }}
+          allowUpdates: true
+          replacesArtifacts: true
+          removeArtifacts: true
+          makeLatest: true
