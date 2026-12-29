@@ -17,7 +17,7 @@
   <img src="docs/pictures/flying.jpg" alt="Flying towards a rock arch over the sea, seen from behind the drone" width="800">
 </p>
 
-You don't need a drone or a remote. Fly with the sticks on the screen, or plug in a DJI RC-N1 remote and practise with the real thing in your hands.
+You don't need a drone or a remote. Fly with the sticks on the screen, or [plug in a DJI RC-N1 controller](#-fly-with-a-controller) and practise with the real thing in your hands.
 
 ## 🗺️ Four places to fly
 
@@ -30,7 +30,7 @@ You don't need a drone or a remote. Fly with the sticks on the screen, or plug i
 - 🏁 Race through gates, land on targets, or just wander
 - 🍃 Choose calm air, a breeze or gusts
 - 🎥 Tilt the camera, or watch from behind the drone
-- 🔋 Mind the battery, or tap **Return home**
+- 🔋 Watch the battery, and tap **Return home** to fly back and land
 
 ## 📲 Install
 
@@ -38,7 +38,29 @@ You don't need a drone or a remote. Fly with the sticks on the screen, or plug i
 2. Open it. Android asks if you want to allow installs from your browser, because the app isn't in the Play Store. Allow it, then tap **Install**.
 3. Open Yard, tap **Start**, pick a map and tap **Fly**.
 
-Push the **left stick** up to take off. It also climbs and turns. The **right stick** moves you around. To land, hold the left stick down.
+Push the **left stick** up to take off. It also climbs and turns. The **right stick** moves you around. To land, hold the left stick down until the motors stop.
+
+## 🎮 Fly with a controller
+
+Yard works with the **DJI RC-N1**, the remote that holds your phone at the top. You also need a USB-C data cable, because some cables only charge.
+
+1. Turn the remote on. Leave the drone off.
+2. Unplug the short cable that normally goes to your phone.
+3. Plug the data cable into the port on the **bottom** of the remote, and into your phone.
+4. Open Yard. If Android asks for USB access, allow it.
+5. Tap **Start**. If the button on the right says **Not connected**, tap it.
+6. Tap **Fly**. When the label at the top left says **Live**, the remote is flying.
+
+| On the remote | In Yard |
+| :--- | :--- |
+| Sticks | Fly, the same as on the screen |
+| Wheel | Tilts the camera |
+| Cine, Normal, Sport switch | Changes the speed |
+| Return-to-home button | Flies back and lands |
+| Fn button | Opens and closes the menu |
+| Photo/video button | Puts the drone back on the pad |
+
+Not connecting? The [guide](docs/GUIDE.md) has fixes.
 
 ## 💬 Quick questions
 
@@ -46,9 +68,9 @@ Push the **left stick** up to take off. It also climbs and turns. The **right st
 
 **Does it go online?** No. The app doesn't ask for internet access.
 
-**Which remotes work?** It is made for the DJI RC-N1. Other remotes haven't been tried. The [guide](docs/GUIDE.md) shows how to plug it in.
+**Do other controllers work?** Yard is made for the RC-N1. Others haven't been tried.
 
-**Is it slow on your phone?** Open the menu and set **Graphics** to **Battery**.
+**Is it slow on your phone?** While flying, tap **⋯** at the top right and set **Graphics** to **Battery**.
 
 **Found a bug or have an idea?** [Tell me here](../../issues).
 
