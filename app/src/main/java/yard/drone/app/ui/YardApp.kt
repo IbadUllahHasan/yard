@@ -67,6 +67,7 @@ import yard.drone.app.audio.playFlight
 import yard.drone.app.input.Pace
 import yard.drone.app.physics.ObstacleKind
 import yard.drone.app.physics.Wind
+import yard.drone.app.sim.Activity
 import yard.drone.app.sim.AircraftState
 import yard.drone.app.sim.SpeedMode
 import yard.drone.app.sim.Spot
@@ -110,7 +111,7 @@ internal fun sidebarWidth(screenWidth: Dp): Dp {
 }
 
 /** Grey at the bottom of the sidebar. Goes up by 0.1 on every apk. */
-internal const val APP_VERSION = "2.0"
+internal const val APP_VERSION = "2.2"
 
 /** Landscape width, in dp, of a wide phone such as an S23 Ultra. */
 internal const val WIDE_PHONE_WIDTH_DP = 800
@@ -124,6 +125,8 @@ internal val TopHudPadding = 4.dp
 internal const val MINIMAP_HALF_METERS = 36f
 
 internal val ScreenChangelog = listOf(
+    "Nobody showed you how to fly. Flight school has a first flight, six lessons, and jobs that your stars open.",
+    "The small map showed only what was near. Tap it to see the whole map from above, and where you are.",
     "Park and Block were small. Lake, City and Coast take their place, with hills, water and roofs to land on.",
     "There was nothing to aim for. Gate races and precision landings now keep your best result on each map.",
     "Flying was silent. The motors and the wind now sound, and a low battery beeps. Sound has a setting.",
@@ -171,7 +174,9 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         var confirmDisconnect by remember { mutableStateOf(false) }
         var showChangelog by remember { mutableStateOf(false) }
         var pictureWidth by remember { mutableIntStateOf(0) }
-        val picture = rememberFlightScene(model.map, model.graphics, model.activity, model.nextGoal)
+        var pictureHeight by remember { mutableIntStateOf(0) }
+        fun above() = viewFromAbove(model.map, model.aircraft, max(pictureWidth, 1).toFloat(), max(pictureHeight, 1).toFloat())
+        val picture = rememberFlightScene(model.map, model.graphics, model.activity, model.mission, model.nextGoal)
         LaunchedEffect(picture) {
             while (isActive) {
                 withFrameNanos { frame ->
@@ -180,11 +185,11 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
                     }
                     lastFrame = frame
                     val flying = model.screen == Screen.FLIGHT
-                    val eye = if (flying) model.eye else tourView(model.map, frame)
+                    val eye = if (model.mapOpen) above() else if (flying) model.eye else tourView(model.map, frame)
                     // From its own camera the drone is not in the picture.
                     val drone = model.aircraft.takeIf { !flying || model.viewFrom == ViewFrom.BEHIND }
                     val propSpeed = if (model.paused) 0f else model.propSpeed
-                    picture?.draw(frame, eye, pictureWidth, model.windSpeed, model.windTowardDeg, drone, propSpeed)
+                    picture?.draw(frame, eye, pictureWidth, model.windSpeed, model.windTowardDeg, drone, propSpeed, hazy = !model.mapOpen)
                 }
             }
         }
@@ -201,6 +206,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         BackHandler(enabled = model.screen != Screen.WELCOME) {
             when {
                 model.screen == Screen.CHOOSE -> model.openWelcome()
+                model.mapOpen -> model.toggleMap()
                 model.summary != null -> model.openChoice()
                 else -> model.toggleSidebar()
             }
@@ -215,8 +221,12 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         }
         // On the other screens this stays empty, and only measures how wide the picture is.
         Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { pictureWidth = it.width }) {
+            Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { pictureWidth = it.width; pictureHeight = it.height }) {
                 if (model.screen != Screen.FLIGHT) return@Box
+                if (model.mapOpen) {
+                    BigMap(model, above())
+                    return@Box
+                }
                 Canvas(Modifier.fillMaxSize()) {
                     val craft = model.aircraft
                     val eye = model.eye
@@ -335,7 +345,7 @@ private fun FlightHud(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BatteryReading(model.charge)
-                if (model.wind != Wind.CALM && !model.sidebarOpen) {
+                if (model.windNow != Wind.CALM && !model.sidebarOpen) {
                     WindReading(model.windSpeed, model.windTowardDeg - craft.yawDeg, model.units)
                 }
                 SpeedMode.entries.forEach { speed ->
@@ -395,7 +405,7 @@ private fun FlightHud(
             onTilt = model::tiltCamera,
             modifier = Modifier.align(Alignment.CenterEnd),
         )
-        Telemetry(craft, world, model.units, model.goal(), Modifier.align(Alignment.BottomStart))
+        Telemetry(craft, world, model.units, model.goal(), model::toggleMap, Modifier.align(Alignment.BottomStart))
         ChallengeReading(model, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
         Text(
             "Reset",
@@ -491,11 +501,12 @@ private fun RoundAction(
 }
 
 @Composable
-private fun Telemetry(craft: AircraftState, world: BuiltWorld, units: Units, goal: Spot?, modifier: Modifier) {
+private fun Telemetry(craft: AircraftState, world: BuiltWorld, units: Units, goal: Spot?, onMap: () -> Unit, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Canvas(
             Modifier
-                .size(54.dp)
+                .size(62.dp)
+                .clickable(onClickLabel = "Open the whole map", onClick = onMap)
                 .background(world.chartFill, RoundedCornerShape(4.dp)),
         ) {
             drawMiniMap(craft, world, goal)
@@ -945,14 +956,18 @@ private fun SettingsSidebar(
             OptionChip("Leave flight", false, Modifier.fillMaxWidth().padding(top = 8.dp), model::openChoice)
         }
         ConnectButton(model.phase, onConnect, onAskDisconnect, Modifier.padding(top = 8.dp))
-        SideHeading("Map")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            for (map in FlightMap.entries) {
-                OptionChip(map.label, model.map == map, Modifier.weight(1f)) { model.selectMap(map) }
+        // A lesson belongs to its map.
+        if (model.activity != Activity.SCHOOL) {
+            SideHeading("Map")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                for (map in FlightMap.entries) {
+                    OptionChip(map.label, model.map == map, Modifier.weight(1f)) { model.selectMap(map) }
+                }
             }
         }
         Text(world.note, color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         FlightSettings(model)
+        ProgressSettings(model)
     }
         Text(
             APP_VERSION,

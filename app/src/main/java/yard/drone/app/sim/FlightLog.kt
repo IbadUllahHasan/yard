@@ -16,6 +16,8 @@ data class FlightSummary(
     val isLongest: Boolean,
     /** Set when the flight finished a race or a landing run. */
     val challenge: ChallengeResult? = null,
+    /** Set after a flight of the flight school, finished or not. */
+    val lesson: LessonResult? = null,
 )
 
 /** Adds up a flight from the moment the drone leaves the ground. */

@@ -5,7 +5,7 @@
 1. Turn the remote on. Leave the drone off.
 2. Unplug the short clamp cable. That one is for the usual flying app.
 3. Plug a USB-C data cable into the port on the bottom of the remote, between the sticks, and into your phone.
-4. Open Yard, tap **Start**, then tap **Not connected**. Allow USB access if Android asks.
+4. Open Yard, tap **I already fly** or **Start**, then tap **Not connected**. Allow USB access if Android asks.
 5. Tap **Fly** and move a stick. The stick on the screen should move with it, and the line should say **Live**.
 
 If it doesn't connect:
@@ -22,9 +22,24 @@ The phone does not charge from the remote.
 - **Slider on the right edge:** tilts the camera.
 - **Cine, Normal, Sport:** slow, medium and fast.
 - **Return home:** climbs over anything in the way, flies back to the pad and lands.
+- **Small map:** tap it to see the whole map from above. Tap again to fly on. The flight waits meanwhile.
 - **Menu button:** pauses the flight.
 
 You can land on flat roofs, decks and gentle slopes. Hitting anything solid, or the water, ends the flight.
+
+## Flight school
+
+Pick **Flight school** under the map choice. The tutorial and the lessons are open from the start. Each lesson and job gives up to three stars:
+
+1. for finishing it,
+2. for finishing it in the time shown,
+3. for flying it smoothly, or for landing in the middle of the pad. The list says which.
+
+Stars open the jobs, from filming a house to finding a raft. Each flight sets its own map, wind and battery, and yours come back afterwards.
+
+## Keep your progress
+
+Stars and records are kept on your phone, and uninstalling Yard can delete them. In the menu, **Save to a file** makes a copy you can put anywhere. **Load a file** brings it back, also on another phone, and keeps the better result where the two differ.
 
 ## Build it yourself
 
@@ -35,4 +50,4 @@ You need JDK 17 or newer and Android SDK platform 35, with `ANDROID_HOME` pointi
 ./gradlew :app:assembleDebug
 ```
 
-The install file is `app/build/outputs/apk/debug/app-debug.apk`. It is signed with your own key, so uninstall the released Yard before you install it.
+The install file is `app/build/outputs/apk/debug/app-debug.apk`. It is signed with your own key, so uninstall the released Yard before you install it. Add `-PyardTrial` to get a separate app that installs beside it.

@@ -88,6 +88,14 @@ A countdown would need another screen and another rule for false starts. The clo
 
 There are no recordings, which saves download size and licences. It is off whenever the flight is paused or out of sight.
 
+## Flight school is not a separate mode
+
+A mission sits beside the gate race and precision landing, and uses the same flight, picture and end card. Lessons are all open, because someone who can fly should not have to prove it, and only the jobs need stars.
+
+## A progress file instead of an account
+
+Yard has no internet access. A file can go wherever the pilot keeps things, and loading one never lowers a result.
+
 ## Trees sway but their obstacles do not
 
 In the strongest wind a treetop moves by up to about 20 cm, about the drone's own radius.

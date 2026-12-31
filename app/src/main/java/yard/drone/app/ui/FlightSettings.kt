@@ -23,6 +23,7 @@ import yard.drone.app.audio.Loudness
 import yard.drone.app.physics.PhysicsMode
 import yard.drone.app.physics.StickFeel
 import yard.drone.app.physics.Wind
+import yard.drone.app.sim.Activity
 
 internal enum class Units(
     val label: String,
@@ -53,7 +54,8 @@ internal enum class StickSize(val label: String, val pad: Dp) {
 internal fun FlightSettings(model: YardViewModel) {
     val coasting = model.physicsMode == PhysicsMode.ATTI
     Column(Modifier.fillMaxWidth()) {
-        Choice("Wind", Wind.entries, model.wind, { it.label }, model::selectWind)
+        // A lesson brings its own wind.
+        if (model.activity != Activity.SCHOOL) Choice("Wind", Wind.entries, model.wind, { it.label }, model::selectWind)
         Choice("Stick feel", StickFeel.entries, model.stickFeel, { it.label }, model::selectStickFeel)
         Choice("On-screen sticks", StickSize.entries, model.stickSize, { it.label }, model::selectStickSize)
         Choice("View", ViewFrom.entries, model.viewFrom, { it.label }, model::selectView)

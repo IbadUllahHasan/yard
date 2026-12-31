@@ -27,7 +27,9 @@ You don't need a drone or a remote. Fly with the sticks on the screen, or [plug 
 | 🏙️ **City** | 🌊 **Coast** |
 | ![Tall buildings around a park](docs/pictures/city.jpg) | ![Cliffs and a rock arch by the sea](docs/pictures/coast.jpg) |
 
+- 🎓 Never flown? The flight school starts with your first takeoff, and stars open jobs like finding a lost hiker
 - 🏁 Race through gates, land on targets, or just wander
+- 🗺️ Tap the small map to see everything from above
 - 🍃 Choose calm air, a breeze or gusts
 - 🎥 Tilt the camera, or watch from behind the drone
 - 🔋 Watch the battery, and tap **Return home** to fly back and land
@@ -36,7 +38,7 @@ You don't need a drone or a remote. Fly with the sticks on the screen, or [plug 
 
 1. On your phone, tap [**Download**](../../releases/latest) and pick the file ending in `.apk`.
 2. Open it. Android asks if you want to allow installs from your browser, because the app isn't in the Play Store. Allow it, then tap **Install**.
-3. Open Yard, tap **Start**, pick a map and tap **Fly**.
+3. Open Yard. Tap **New to this? Learn to fly** for a guided first flight, or **I already fly** to pick a map and go.
 
 Push the **left stick** up to take off. It also climbs and turns. The **right stick** moves you around. To land, hold the left stick down until the motors stop.
 
@@ -48,7 +50,7 @@ Yard works with the **DJI RC-N1**, the remote that holds your phone at the top. 
 2. Unplug the short cable that normally goes to your phone.
 3. Plug the data cable into the port on the **bottom** of the remote, and into your phone.
 4. Open Yard. If Android asks for USB access, allow it.
-5. Tap **Start**. If the button on the right says **Not connected**, tap it.
+5. Tap **I already fly**, or **Start** if you've been here before. If the button on the right says **Not connected**, tap it.
 6. Tap **Fly**. When the label at the top left says **Live**, the remote is flying.
 
 | On the remote | In Yard |

@@ -34,6 +34,12 @@ The remote repeats its return button's state many times a second, so the view mo
 
 `Activity` is a free flight, a gate race or precision landing. `GateRace` and `LandingRun` keep count, and `courseOf` has the gates and targets of each map. `FlightScene` holds each of them twice, as the next one and as a later one, and swaps them as the pilot gets on.
 
+`Activity.SCHOOL` is the flight school. A `Mission` is a map, a wind, a battery charge and a list of `Step`s. `LessonRun` watches the drone and moves on from step to step, and `LessonResult` turns the finished flight into stars. The number of stars decides which jobs are open. The bot in `SchoolTest` flies every mission to three stars.
+
+`BigMap` is the same scene seen from straight above by `viewFromAbove`, with the pins and the drone drawn over it by `onMap`. The flight is paused under it.
+
+`Progress` writes stars and records to a text file the pilot picks, and merges such a file back.
+
 `FlightSound` carries what the flight sounds like to the thread that plays it. `Synth` turns that into samples, and only `playFlight` touches Android.
 
 `TiltSlider` sets the same camera angle that the remote's wheel turns.

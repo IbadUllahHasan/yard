@@ -73,10 +73,10 @@ internal fun WelcomeScreen(model: YardViewModel, onChangelog: () -> Unit) {
     var name by rememberSaveable { mutableStateOf(known) }
     var naming by rememberSaveable { mutableStateOf(known.isEmpty()) }
     val focus = LocalFocusManager.current
-    fun start() {
+    fun start(go: () -> Unit) {
         focus.clearFocus()
         model.namePilot(name)
-        model.openChoice()
+        go()
     }
     Shade {
         Column(
@@ -122,7 +122,13 @@ internal fun WelcomeScreen(model: YardViewModel, onChangelog: () -> Unit) {
                     )
                 }
             }
-            WhiteButton("Start", ::start, Modifier.fillMaxWidth())
+            if (model.knowsPilot) {
+                WhiteButton("Start", { start(model::openChoice) }, Modifier.fillMaxWidth())
+            } else {
+                Text("Have you flown a drone before?", color = Color.White, fontWeight = FontWeight.SemiBold)
+                WhiteButton("New to this? Learn to fly", { start { model.meetPilot(isNew = true) } }, Modifier.fillMaxWidth())
+                WhiteButton("I already fly", { start { model.meetPilot(isNew = false) } }, Modifier.fillMaxWidth())
+            }
         }
         Text(
             APP_VERSION,
@@ -159,9 +165,13 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-                for (activity in Activity.entries) {
-                    OptionChip(activity.label, activity == model.activity, Modifier.weight(if (activity == Activity.LANDING) 1.3f else 1f)) { model.selectActivity(activity) }
+                for ((activity, wide) in ActivityChips) {
+                    OptionChip(activity.label, activity == model.activity, Modifier.weight(wide)) { model.selectActivity(activity) }
                 }
+            }
+            if (model.activity == Activity.SCHOOL) {
+                School(model)
+                return@Column
             }
             SideHeading("Map")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -206,11 +216,62 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
     }
 }
 
+/** The widths fit the words. */
+private val ActivityChips = listOf(Activity.SCHOOL to 1.06f, Activity.FREE to 0.87f, Activity.GATES to 0.81f, Activity.LANDING to 1.39f)
+
+/** All flights of the flight school. Jobs that need more stars are dim, and say how many. */
+@Composable
+private fun School(model: YardViewModel) {
+    val total = model.starCount()
+    Text(
+        "${model.mission.title}. ${model.mission.about}",
+        color = Color.White,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+    if (model.mission.graded) Text(starLine(model.mission), color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall)
+    for (grade in Grade.entries) {
+        SideHeading(if (grade == Grade.JOB) "Jobs   you have $total ★" else grade.label)
+        for (pair in Mission.entries.filter { it.grade == grade }.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                for (mission in pair) MissionRow(model, mission, total, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MissionRow(model: YardViewModel, mission: Mission, total: Int, modifier: Modifier) {
+    val open = total >= mission.needs
+    val selected = mission == model.mission
+    val ink = if (selected) Ink else if (open) Color.White else Muted
+    Row(
+        modifier
+            .background(if (selected) Color.White else Color(0xFF2A2A2E), RoundedCornerShape(8.dp))
+            .clickable(enabled = open) { model.selectMission(mission) }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(mission.title, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(
+            when {
+                !open -> "needs ${mission.needs} ★"
+                mission.graded -> stars(model.starsOf(mission))
+                model.isDone(mission) -> "Done"
+                else -> ""
+            },
+            color = if (selected) Color(0xFFA86A00) else if (open) StarGold else Muted,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
 /** What to expect on this map, or the best result there. */
 internal fun mapLine(map: FlightMap, activity: Activity, best: Float?): String = when (activity) {
     Activity.FREE -> builtWorld(map).note
     Activity.GATES -> "${courseOf(map).gates.size} gates against the clock. " +
         if (best == null) "No time set here yet." else "Your best here: ${raceClock(best)}."
+    Activity.SCHOOL -> ""
     Activity.LANDING -> "${courseOf(map).targets.size} landings, up to ${LandingRun.MOST} points each. " +
         if (best == null) "No points set here yet." else "Your best here: ${best.toInt()} points."
 }

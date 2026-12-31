@@ -40,6 +40,10 @@ import yard.drone.app.sim.FlightLog
 import yard.drone.app.sim.FlightSummary
 import yard.drone.app.sim.GateRace
 import yard.drone.app.sim.LandingRun
+import yard.drone.app.sim.Finesse
+import yard.drone.app.sim.LessonResult
+import yard.drone.app.sim.LessonRun
+import yard.drone.app.sim.LessonView
 import yard.drone.app.sim.SpeedMode
 import yard.drone.app.sim.Spot
 import yard.drone.app.usb.LinkPhase
@@ -117,6 +121,26 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     var landingPoints by mutableIntStateOf(0)
         private set
 
+    /** The lesson or job that is chosen. It counts only in the flight school. */
+    internal var mission by mutableStateOf(Mission.TUTORIAL)
+        private set
+
+    /** Seconds to go in this step of a lesson, or what is wrong. */
+    var lessonHint by mutableStateOf<String?>(null)
+        private set
+
+    /** Sudden stick moves so far in this lesson. */
+    var jolts by mutableIntStateOf(0)
+        private set
+
+    /** False until the pilot has said once whether flying is new to them. */
+    var knowsPilot by mutableStateOf(prefs.getBoolean(KNOWS_PILOT, false))
+        private set
+
+    /** The whole map from above, in place of the flight picture. */
+    var mapOpen by mutableStateOf(false)
+        private set
+
     /** The red flash after a hit, from 1 down to 0. */
     var flash by mutableFloatStateOf(0f)
         private set
@@ -146,6 +170,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     private val chase = ChaseCamera()
     private var race = GateRace(emptyList())
     private var landings = LandingRun(emptyList())
+    private var lesson = LessonRun(emptyList())
     private var gimbalDeg = 0f
 
     /** What the speaker plays. */
@@ -195,9 +220,13 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     val propSpeed: Float
         get() = if (simulator.motorsOn && simulator.crash == null) (simulator.state.rpm / physicsParams.get(ParamId.HOVER_RPM)).toFloat() else 0f
 
-    /** The settings hold the flight still. */
+    /** The settings and the big map hold the flight still. */
     val paused: Boolean
-        get() = sidebarOpen
+        get() = sidebarOpen || mapOpen
+
+    /** The wind that blows now. A lesson brings its own. */
+    val windNow: Wind
+        get() = if (activity == Activity.SCHOOL) mission.wind else wind
 
     val remoteDriving: Boolean
         get() = pace == Pace.LIVE || pace == Pace.SLOW
@@ -236,6 +265,10 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         gimbalDeg = (gimbalDeg + wheel * Aircraft.GIMBAL_RATE_DEG * dt).coerceIn(LOWEST_GIMBAL_DEG, 0f)
         val descend = stickBuf.throttle < -FIRM_STICK
         val before = spot()
+        if (activity == Activity.SCHOOL && stage == Stage.FLYING && !returnHome) {
+            lesson.feel(dt.toDouble(), stickBuf.pitch, stickBuf.roll, stickBuf.throttle, stickBuf.yaw)
+            jolts = lesson.jolts
+        }
         steer()
         simulator.step(dt.toDouble(), stickBuf)
         when (stage) {
@@ -288,12 +321,16 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (activity == Activity.GATES && !simulator.onGround && flyGates(dt, before)) return
+        if (activity == Activity.SCHOOL && flyLesson(dt)) return
         if (stage == Stage.TAKING_OFF) return
         secondsOnGround = if (simulator.onGround) secondsOnGround + dt else 0.0
         if (activity == Activity.LANDING && secondsOnGround > STANDS_S && landOnTarget()) return
         // Next to a target, the pilot gets a moment to lift off and try again.
-        val missed = activity == Activity.LANDING && stage == Stage.FLYING && !returnHome
-        if (missed && secondsOnGround > STANDS_S) say("Not on the target. Lift off and try again.")
+        val school = activity == Activity.SCHOOL
+        val missed = (activity == Activity.LANDING || school) && stage == Stage.FLYING && !returnHome
+        if (missed && secondsOnGround > STANDS_S) {
+            say(if (school) "Not done yet. Lift off and carry on." else "Not on the target. Lift off and try again.")
+        }
         val wait = if (!missed && (descend || returnHome || stage == Stage.LANDING)) MOTORS_STOP_S else MOTORS_IDLE_S
         if (secondsOnGround > wait) {
             simulator.stopMotors()
@@ -312,6 +349,23 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         sound.cue(if (race.done) Cue.FINISH else Cue.GOOD)
         if (race.done) endFlight()
         return race.done
+    }
+
+    /** True when that was the end of the lesson, and while the drone stands on a target it has landed on. */
+    private fun flyLesson(dt: Double): Boolean {
+        val passed = lesson.fly(dt, LessonView(spot(), aircraft.yawDeg, gimbalDeg, secondsOnGround > STANDS_S))
+        raceSeconds = lesson.seconds.toFloat()
+        lessonHint = lesson.hint
+        if (!passed) return standsOnTarget
+        nextGoal = lesson.next
+        notice = null
+        standsOnTarget = secondsOnGround > STANDS_S
+        sound.cue(if (lesson.done) Cue.FINISH else Cue.GOOD)
+        if (lesson.done) {
+            if (standsOnTarget) simulator.stopMotors()
+            endFlight()
+        }
+        return lesson.done || standsOnTarget
     }
 
     /** True while the drone stands on a target. The motors stay on, unless it was the last one. */
@@ -377,8 +431,9 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         returnHome = false
         returnsInSeconds = null
         notice = null
-        val ended = log.summary(1.0 - battery.charge, simulator.crash, prefs.getFloat(LONGEST, 0f))
-            .copy(challenge = challengeResult())
+        val used = (if (activity == Activity.SCHOOL) mission.charge else 1.0) - battery.charge
+        val ended = log.summary(used, simulator.crash, prefs.getFloat(LONGEST, 0f))
+            .copy(challenge = challengeResult(), lesson = lessonResult())
         summary = ended
         if (ended.isLongest) prefs.edit().putFloat(LONGEST, ended.longestSeconds).apply()
     }
@@ -397,7 +452,57 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         return ChallengeResult(activity, value, if (isBest) value else before, isBest)
     }
 
-    private fun bestKey(activity: Activity) = "best_${activity.name}_${map.name}"
+    /** Keeps the most stars a lesson has brought. The tutorial only remembers that it was finished. */
+    private fun lessonResult(): LessonResult? {
+        if (activity != Activity.SCHOOL) return null
+        val flown = mission
+        val result = LessonResult(
+            title = flown.title,
+            finished = lesson.done,
+            graded = flown.graded,
+            inTime = lesson.seconds <= flown.par,
+            fine = if (flown.finesse == Finesse.SMOOTH) lesson.jolts <= LessonRun.MOST_JOLTS else lesson.widest <= LessonRun.CLOSE,
+            best = 0,
+        )
+        if (!result.finished) return result.copy(best = starsOf(flown))
+        val shut = Mission.entries.filter { !isOpen(it) }
+        val edit = prefs.edit().putBoolean(Progress.doneKey(flown), true)
+        if (result.stars > starsOf(flown)) edit.putInt(Progress.starKey(flown), result.stars)
+        edit.apply()
+        return result.copy(best = starsOf(flown), opened = shut.filter(::isOpen).map { it.title })
+    }
+
+    internal fun starsOf(mission: Mission): Int = prefs.getInt(Progress.starKey(mission), 0)
+    internal fun isDone(mission: Mission): Boolean = prefs.getBoolean(Progress.doneKey(mission), false)
+    internal fun isOpen(mission: Mission): Boolean = starCount() >= mission.needs
+
+    /** All the stars of the flight school so far. */
+    fun starCount(): Int = Mission.entries.sumOf(::starsOf)
+
+    /** What to fly after this one: the next one that is open and not finished, or null when there is none. */
+    internal fun nextMission(): Mission? {
+        val from = mission.ordinal
+        val order = Mission.entries.drop(from + 1) + Mission.entries.take(from)
+        return order.firstOrNull { isOpen(it) && !isDone(it) }
+    }
+
+    /** Stars and best results as text, for a file. */
+    fun progress(): String = Progress.write(prefs.all.orEmpty())
+
+    /** Adds what is better in this text to what is here. False when it is something else. */
+    fun addProgress(text: String): Boolean {
+        val better = Progress.merge(text, prefs.all.orEmpty()) ?: return false
+        val edit = prefs.edit()
+        for ((key, value) in better) when (value) {
+            is Int -> edit.putInt(key, value)
+            is Float -> edit.putFloat(key, value)
+            is Boolean -> edit.putBoolean(key, value)
+        }
+        edit.apply()
+        return true
+    }
+
+    private fun bestKey(activity: Activity) = Progress.bestKey(activity, map)
 
     /** The best time or points on this map so far. */
     fun best(activity: Activity): Float? = prefs.getFloat(bestKey(activity), -1f).takeIf { it >= 0f }
@@ -424,6 +529,40 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     fun openChoice() {
         reset()
         screen = Screen.CHOOSE
+    }
+
+    /** The pilot's answer to whether flying is new. Beginners go straight to their first lesson. */
+    fun meetPilot(isNew: Boolean) {
+        knowsPilot = true
+        prefs.edit().putBoolean(KNOWS_PILOT, true).apply()
+        if (!isNew) return openChoice()
+        selectActivity(Activity.SCHOOL)
+        selectMission(Mission.TUTORIAL)
+        openFlight()
+    }
+
+    internal fun selectMission(next: Mission) {
+        if (!isOpen(next)) return
+        mission = next
+        useSchool()
+        simulator.reset()
+        park()
+    }
+
+    /** The lesson's map and wind, or the pilot's own again after the flight school. */
+    private fun useSchool() {
+        val wanted = if (activity == Activity.SCHOOL) mission.map else saved("map", FlightMap.NEIGHBOURHOOD)
+        if (wanted != map) {
+            map = wanted
+            useWorld()
+        }
+        windNow.applyTo(physicsParams)
+    }
+
+    /** Opens the map in place of the picture, or closes it. The flight waits. */
+    fun toggleMap() {
+        mapOpen = !mapOpen && screen == Screen.FLIGHT
+        if (mapOpen) sidebarOpen = false
     }
 
     fun openWelcome() {
@@ -484,7 +623,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectWind(next: Wind) {
         wind = next
-        next.applyTo(physicsParams)
+        windNow.applyTo(physicsParams)
         save("wind", next)
     }
 
@@ -526,6 +665,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         if (next == activity) return
         activity = next
         save("activity", next)
+        if (next == Activity.SCHOOL) mission = Mission.entries.firstOrNull { isOpen(it) && !isDone(it) } ?: Mission.TUTORIAL
+        useSchool()
         reset()
     }
 
@@ -570,6 +711,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         simulator.reset()
         park()
         sidebarOpen = false
+        mapOpen = false
     }
 
     private fun useWorld() {
@@ -587,12 +729,15 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         summary = null
         saidLow = false
         pilotKeepsFlying = false
-        battery.fill()
+        battery.fill(if (activity == Activity.SCHOOL) mission.charge else 1.0)
         log.clear()
         flash = 0f
         val course = courseOf(map)
         race = GateRace(course.gates)
         landings = LandingRun(course.targets)
+        lesson = LessonRun(if (activity == Activity.SCHOOL) mission.steps else emptyList())
+        lessonHint = null
+        jolts = 0
         standsOnTarget = false
         nextGoal = 0
         raceSeconds = 0f
@@ -604,7 +749,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun selectMap(next: FlightMap) {
-        if (next == map) return
+        // A lesson belongs to its map.
+        if (next == map || activity == Activity.SCHOOL) return
         map = next
         save("map", next)
         useWorld()
@@ -614,6 +760,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the settings sidebar. The flight screen can call this. */
     fun openSidebar() {
+        mapOpen = false
         sidebarOpen = true
     }
 
@@ -624,7 +771,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens the sidebar when it is closed, and closes it when it is open. */
     fun toggleSidebar() {
-        sidebarOpen = !sidebarOpen
+        if (sidebarOpen) closeSidebar() else openSidebar()
     }
 
     /** On-screen knobs follow the hand. Sideways is reversed for the aircraft only. */
@@ -639,6 +786,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         sound.loudness = loudness
         pilot = prefs.getString(PILOT, null).orEmpty()
         useWorld()
+        if (activity == Activity.SCHOOL) mission = Mission.entries.firstOrNull { isOpen(it) && !isDone(it) } ?: Mission.TUTORIAL
+        useSchool()
         reset()
     }
 
@@ -666,7 +815,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadParams() {
         physicsParams.load(physicsMode)
         stickFeel.applyTo(physicsParams)
-        wind.applyTo(physicsParams)
+        windNow.applyTo(physicsParams)
     }
 
     private fun applyPreset(next: PhysicsMode) {
@@ -757,7 +906,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         private const val PAD_NORTH = 0.0
         private const val NOTICE_MS = 6000L
         private const val PILOT = "pilot"
-        private const val LONGEST = "longest_seconds"
+        private const val KNOWS_PILOT = "knows_pilot"
+        private const val LONGEST = Progress.LONGEST
         const val MAX_NAME = 20
         private const val LOWEST_GIMBAL_DEG = -90f
         private const val LENS_HEIGHT = 0.14f

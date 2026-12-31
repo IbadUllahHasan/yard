@@ -42,7 +42,9 @@ import yard.drone.app.physics.Battery
 import yard.drone.app.sim.Activity
 import yard.drone.app.sim.AircraftState
 import yard.drone.app.sim.ChallengeResult
+import yard.drone.app.sim.Finesse
 import yard.drone.app.sim.FlightSummary
+import yard.drone.app.sim.LessonResult
 import yard.drone.app.sim.LandingRun
 import yard.drone.app.sim.Spot
 import kotlin.math.max
@@ -143,10 +145,10 @@ internal fun FlightMessage(model: YardViewModel, modifier: Modifier) {
     val countdown = model.returnsInSeconds
     val notice = model.notice
     when {
-        ended != null -> SummaryCard(ended, model.pilot, model.units, model::reset, model::openChoice, modifier)
+        ended != null -> SummaryCard(ended, model, modifier)
         model.paused -> Unit
         model.stage == Stage.CRASHED -> Unit
-        model.stage == Stage.PARKED -> Note(startLine(model.activity), modifier)
+        model.stage == Stage.PARKED -> Note(if (model.activity == Activity.SCHOOL) lessonIntro(model.mission) else startLine(model.activity), modifier)
         model.stage == Stage.LANDING -> Note("Battery almost empty. Landing here. Steer with the right stick.", modifier)
         countdown != null -> Column(
             modifier.background(Panel, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -168,7 +170,7 @@ private fun Note(text: String, modifier: Modifier) {
         fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
         modifier = modifier
-            .widthIn(max = 280.dp)
+            .widthIn(max = 320.dp)
             .background(Panel, RoundedCornerShape(8.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
     )
@@ -178,12 +180,11 @@ private fun Note(text: String, modifier: Modifier) {
 @Composable
 private fun SummaryCard(
     flight: FlightSummary,
-    pilot: String,
-    units: Units,
-    onAgain: () -> Unit,
-    onLeave: () -> Unit,
+    model: YardViewModel,
     modifier: Modifier,
 ) {
+    val units = model.units
+    val lesson = flight.lesson
     Column(
         modifier
             .background(Color(0xE6101418), RoundedCornerShape(12.dp))
@@ -193,11 +194,12 @@ private fun SummaryCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            summaryTitle(flight, pilot),
+            summaryTitle(flight, model.pilot),
             color = Color.White,
             fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.titleLarge,
         )
+        if (lesson != null) LessonStars(lesson, model.mission)
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             val points = flight.challenge?.takeIf { it.activity == Activity.LANDING }
             if (points != null) Figure("Points", "${points.value.roundToInt()}")
@@ -207,13 +209,12 @@ private fun SummaryCard(
             Figure("Top speed", units.speed(flight.topSpeed))
             Figure("Battery used", if (flight.batteryUsed < 0.01f) "<1%" else percent(flight.batteryUsed))
         }
-        Text(flight.challenge?.let { bestLine(it) } ?: longestLine(flight), color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall)
+        if (lesson == null) Text(flight.challenge?.let { bestLine(it) } ?: longestLine(flight), color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            WhiteButton("Fly again", onAgain)
-            Button(
-                onClick = onLeave,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2E), contentColor = Color.White),
-            ) { Text("Change flight", fontWeight = FontWeight.Bold) }
+            val next = if (lesson?.finished == true) model.nextMission() else null
+            if (next != null) WhiteButton("Next: ${next.title}", { model.selectMission(next) })
+            if (next == null) WhiteButton("Fly again", model::reset) else DarkButton("Fly again", model::reset)
+            DarkButton(if (lesson == null) "Change flight" else "All lessons", model::openChoice)
         }
     }
 }
@@ -227,6 +228,46 @@ private fun Figure(name: String, value: String) {
 }
 
 @Composable
+private fun DarkButton(label: String, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2E), contentColor = Color.White),
+    ) { Text(label, fontWeight = FontWeight.Bold) }
+}
+
+/** Three stars and what each was for, or a word on how to finish. */
+@Composable
+private fun LessonStars(lesson: LessonResult, mission: Mission) {
+    if (!lesson.finished) {
+        Text("The flight ended before the last step. Give it another go.", color = Color.White)
+        return
+    }
+    if (lesson.graded) {
+        Text(stars(lesson.stars), color = StarGold, style = MaterialTheme.typography.headlineMedium)
+        Text(starReasons(lesson, mission), color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall)
+    } else {
+        Text("You can fly. The lessons are next.", color = Color.White)
+    }
+    if (lesson.opened.isNotEmpty()) {
+        Text("New job: ${lesson.opened.joinToString()}", color = StarGold, fontWeight = FontWeight.Bold)
+    }
+}
+
+internal val StarGold = Color(0xFFFFC845)
+
+internal fun starReasons(lesson: LessonResult, mission: Mission): String {
+    fun line(got: Boolean, what: String) = (if (got) "★ " else "☆ ") + what
+    return listOf(
+        line(true, "Finished"),
+        line(lesson.inTime, "Under ${clock(mission.par.toFloat())}"),
+        line(lesson.fine, if (mission.finesse == Finesse.SMOOTH) "Smooth sticks" else "Landed in the middle"),
+    ).joinToString("     ")
+}
+
+internal fun lessonIntro(mission: Mission): String =
+    listOf("${mission.title}. ${mission.about}", starLine(mission), "Take off to begin.").filter { it.isNotEmpty() }.joinToString("\n")
+
+@Composable
 internal fun WhiteButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
         onClick = onClick,
@@ -237,6 +278,7 @@ internal fun WhiteButton(label: String, onClick: () -> Unit, modifier: Modifier 
 
 internal fun summaryTitle(flight: FlightSummary, pilot: String): String = when {
     flight.crash != null -> crashMessage(flight.crash)
+    flight.lesson != null -> if (flight.lesson.finished) "${flight.lesson.title}: done" else "${flight.lesson.title}: not finished"
     flight.challenge?.activity == Activity.GATES -> "All gates in ${raceClock(flight.challenge.value)}"
     flight.challenge?.activity == Activity.LANDING -> "${flight.challenge.value.roundToInt()} of ${LandingRun.MOST * 3} points"
     pilot.isEmpty() -> "Landed"
@@ -264,6 +306,7 @@ internal fun startLine(activity: Activity): String = when (activity) {
     Activity.FREE -> "Tap Take off, or push the left stick up."
     Activity.GATES -> "Fly through the orange gates in order. The clock starts when you take off."
     Activity.LANDING -> "Land on the orange targets, as close to the middle as you can. Take off to begin."
+    Activity.SCHOOL -> "Take off to begin."
 }
 
 internal fun bestLine(result: ChallengeResult): String {
@@ -276,12 +319,14 @@ internal fun YardViewModel.goal(): Spot? = when (activity) {
     Activity.FREE -> null
     Activity.GATES -> courseOf(map).gates.getOrNull(nextGoal)?.at
     Activity.LANDING -> courseOf(map).targets.getOrNull(nextGoal)
+    Activity.SCHOOL -> mission.steps.getOrNull(nextGoal)?.mark
 }
 
 /** How the race or the landing run is going. */
 @Composable
 internal fun ChallengeReading(model: YardViewModel, modifier: Modifier) {
     if (model.activity == Activity.FREE || model.summary != null || model.sidebarOpen) return
+    if (model.activity == Activity.SCHOOL) return StepCard(model, modifier)
     val course = courseOf(model.map)
     val race = model.activity == Activity.GATES
     val count = if (race) course.gates.size else course.targets.size
@@ -292,6 +337,33 @@ internal fun ChallengeReading(model: YardViewModel, modifier: Modifier) {
         fontWeight = FontWeight.Bold,
         modifier = modifier.background(Panel, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
     )
+}
+
+/** Which step this is, and how the stars are doing. */
+internal fun stepLine(mission: Mission, step: Int, seconds: Float, jolts: Int): String {
+    val parts = arrayListOf("Step ${step + 1} of ${mission.steps.size}")
+    if (mission.graded) parts += "${clock(seconds)} of ${clock(mission.par.toFloat())}"
+    if (mission.graded && mission.finesse == Finesse.SMOOTH) parts += "$jolts sudden ${if (jolts == 1) "move" else "moves"}"
+    return parts.joinToString("   ")
+}
+
+/** What to do now, in the flight school. */
+@Composable
+private fun StepCard(model: YardViewModel, modifier: Modifier) {
+    val step = model.mission.steps.getOrNull(model.nextGoal) ?: return
+    if (model.stage == Stage.PARKED || model.stage == Stage.CRASHED) return
+    Column(
+        modifier.widthIn(max = 330.dp).background(Panel, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stepLine(model.mission, model.nextGoal, model.raceSeconds, model.jolts),
+            color = Color(0xFFC5D0D8),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(step.text, color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        model.lessonHint?.let { Text(it, color = GoalOrange, fontWeight = FontWeight.Bold) }
+    }
 }
 
 /** A mark over the next gate or target, or an arrow at the edge when it is out of the picture. */

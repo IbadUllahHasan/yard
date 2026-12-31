@@ -12,8 +12,17 @@ android {
         applicationId = "yard.drone.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "2.0"
+        versionCode = 7
+        versionName = "2.2"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+    }
+
+    // `-PyardTrial` builds a separate app, such as "Yard 2.2 test". It installs
+    // beside the released Yard and beside other versions, and shares nothing
+    // with them.
+    if (project.hasProperty("yardTrial")) {
+        defaultConfig.applicationIdSuffix = ".trial" + defaultConfig.versionName!!.replace(".", "")
+        defaultConfig.manifestPlaceholders["appLabel"] = "Yard ${defaultConfig.versionName} test"
     }
 
     // The release key stays outside this repository. The build reads it from

@@ -11,8 +11,8 @@ class Battery {
     var charge: Double = 1.0
         private set
 
-    fun fill() {
-        charge = 1.0
+    fun fill(to: Double = 1.0) {
+        charge = to
     }
 
     fun drain(seconds: Double, state: DroneState, params: PhysicsParams) {

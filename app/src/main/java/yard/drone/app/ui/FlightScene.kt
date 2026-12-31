@@ -7,8 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import com.google.android.filament.Camera
@@ -32,6 +34,10 @@ import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
 import yard.drone.app.sim.Activity
 import yard.drone.app.sim.AircraftState
+import yard.drone.app.sim.Gate
+import yard.drone.app.sim.Lost
+import yard.drone.app.sim.Spot
+import yard.drone.app.sim.Step
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
@@ -117,7 +123,7 @@ internal class FlightScene private constructor(context: Context, private val eng
     private var placed: List<Placed> = emptyList()
 
     /** Each goal twice: as the next one, and as one that comes later. */
-    private var goals: List<Pair<Placed, Placed>> = emptyList()
+    private var goals: List<Pair<Placed?, Placed?>> = emptyList()
     private var goalsUp: List<Placed> = emptyList()
     private var body: Placed? = null
     private var props: List<Placed> = emptyList()
@@ -129,6 +135,7 @@ internal class FlightScene private constructor(context: Context, private val eng
     private val auto = AutoSharpness()
     private var lastNanos = 0L
     private var firstNanos = 0L
+    private val haze = View.FogOptions()
 
     init {
         val asset = context.assets.open("world.filamat").use { it.readBytes() }
@@ -151,7 +158,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         view.scene = scene
         view.camera = camera
         view.colorGrading = grading
-        view.fogOptions = View.FogOptions().apply {
+        view.fogOptions = haze.apply {
             enabled = true
             distance = 60f
             density = 0.0011f
@@ -204,20 +211,20 @@ internal class FlightScene private constructor(context: Context, private val eng
         placed = parts.map { place(it).also(::add) }
     }
 
-    /** Hands over the gates or targets of a challenge. [markGoal] says which of them are up. */
-    fun showGoals(parts: List<Pair<MeshPart, MeshPart>>) {
+    /** Hands over the gates or targets of a challenge, or null where there is nothing to draw. [markGoal] says which are up. */
+    fun showGoals(parts: List<Pair<MeshPart?, MeshPart?>>) {
         for ((next, later) in goals) {
-            remove(next)
-            remove(later)
+            next?.let(::remove)
+            later?.let(::remove)
         }
         goalsUp = emptyList()
-        goals = parts.map { (next, later) -> place(next) to place(later) }
+        goals = parts.map { (next, later) -> next?.let(::place) to later?.let(::place) }
     }
 
     /** The goal at [next] is bright, the ones after it are plain, and the ones before it are gone. */
     fun markGoal(next: Int) {
         for (goal in goalsUp) scene.removeEntity(goal.entity)
-        goalsUp = goals.drop(next).mapIndexed { i, (bright, plain) -> if (i == 0) bright else plain }
+        goalsUp = goals.drop(next).mapIndexedNotNull { i, (bright, plain) -> if (i == 0) bright else plain }
         goalsUp.forEach(::add)
     }
 
@@ -294,7 +301,7 @@ internal class FlightScene private constructor(context: Context, private val eng
     /**
      * Draws one picture. [pictureWidth] is how much of the surface, from the left, the open settings
      * leave free. [windTowardDeg] is a compass direction. [drone] is where to draw the drone, or null when
-     * [eye] is its own camera, and [propSpeed] is 1 in a hover.
+     * [eye] is its own camera, and [propSpeed] is 1 in a hover. From high above, haze would hide the map.
      */
     fun draw(
         frameNanos: Long,
@@ -304,6 +311,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         windTowardDeg: Float,
         drone: AircraftState? = null,
         propSpeed: Float = 0f,
+        hazy: Boolean = true,
     ) {
         val chain = swapChain ?: return
         if (!uiHelper.isReadyToRender) return
@@ -314,6 +322,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         if (height < 1) return
         if (firstNanos == 0L) firstNanos = frameNanos
         view.viewport = Viewport(0, 0, width, height)
+        if (haze.enabled != hazy) view.fogOptions = haze.apply { enabled = hazy }
         camera.setProjection(
             CAMERA_FOV_H_DEGREES, width.toDouble() / height, NEAR, FAR, Camera.Fov.HORIZONTAL,
         )
@@ -472,11 +481,12 @@ internal class FlightScene private constructor(context: Context, private val eng
 
 /** The flight picture for as long as the screen is up. Maps and the sky are worked out off the main thread. */
 @Composable
-internal fun rememberFlightScene(map: FlightMap, graphics: Graphics, activity: Activity, nextGoal: Int): FlightScene? {
+internal fun rememberFlightScene(map: FlightMap, graphics: Graphics, activity: Activity, mission: Mission, nextGoal: Int): FlightScene? {
     val context = LocalContext.current
     val scene = remember { FlightScene.create(context) }
     val goal by rememberUpdatedState(nextGoal)
     DisposableEffect(scene) { onDispose { scene?.destroy() } }
+    var ready by remember { mutableStateOf(false) }
     LaunchedEffect(scene, map) {
         if (scene == null) return@LaunchedEffect
         // Both at once, so that a map never shows under a black sky.
@@ -484,10 +494,12 @@ internal fun rememberFlightScene(map: FlightMap, graphics: Graphics, activity: A
         val parts = withContext(Dispatchers.Default) { meshParts(builtWorld(map)) }
         sky?.await()?.let(scene::showSky)
         scene.show(parts)
+        ready = true
     }
-    LaunchedEffect(scene, map, activity) {
-        if (scene == null) return@LaunchedEffect
-        val parts = withContext(Dispatchers.Default) { goalParts(map, activity) }
+    LaunchedEffect(scene, map, activity, mission, ready) {
+        // A ring on its own in an empty sky would look odd.
+        if (scene == null || !ready) return@LaunchedEffect
+        val parts = withContext(Dispatchers.Default) { goalParts(map, activity, mission) }
         scene.showGoals(parts)
         snapshotFlow { goal }.collect(scene::markGoal)
     }
@@ -496,14 +508,41 @@ internal fun rememberFlightScene(map: FlightMap, graphics: Graphics, activity: A
 }
 
 /** Each gate or target of a challenge as the next one, and as one that comes later. */
-internal fun goalParts(map: FlightMap, activity: Activity): List<Pair<MeshPart, MeshPart>> {
+internal fun goalParts(map: FlightMap, activity: Activity, mission: Mission = Mission.TUTORIAL): List<Pair<MeshPart?, MeshPart?>> {
     fun both(faces: (Boolean) -> List<WorldFace>) = meshOf(faces(true), castsShadow = true) to meshOf(faces(false), castsShadow = true)
     return when (activity) {
         Activity.FREE -> emptyList()
+        // One at a time, so that a beginner sees only where to go now.
+        Activity.SCHOOL -> mission.steps.mapIndexed { i, _ -> stepFaces(mission, i)?.let { meshOf(it, castsShadow = true) } to null }
         Activity.GATES -> courseOf(map).gates.map { gate -> both { gateFaces(gate, it) } }
         Activity.LANDING -> {
             val world = builtWorld(map)
             courseOf(map).targets.map { target -> both { targetFaces(target, it, world::floorAt) } }
         }
     }
+}
+
+/** What a step of a lesson puts on the map: a ring, a target, or whoever is lost. Null for nothing. */
+internal fun stepFaces(mission: Mission, number: Int): List<WorldFace>? {
+    val steps = mission.steps
+    return when (val step = steps[number]) {
+        is Step.Rise, is Step.Tilt -> null
+        // The ring to turn to is the one to fly through next.
+        is Step.Turn -> if (steps.getOrNull(number + 1) is Step.Reach) stepFaces(mission, number + 1).takeIf { steps[number + 1].mark == step.toward } else null
+        is Step.Reach, is Step.Hold -> ringFaces(mission, number)
+        is Step.Look -> if (step.lost != null) lostFaces(step.lost, lostAt(step)) else if (step.from != null) ringFaces(mission, number) else null
+        // The pad is plain to see.
+        is Step.Land -> if (step.onPad) null else targetFaces(step.at, true, builtWorld(mission.map)::floorAt)
+    }
+}
+
+/** The camera looks for the middle of the person, who stands a meter lower. */
+private fun lostAt(step: Step.Look): Spot = if (step.lost == Lost.HIKER) step.at.copy(y = step.at.y - 1f) else step.at
+
+/** Turned so that the way in from the last mark goes straight through. */
+private fun ringFaces(mission: Mission, number: Int): List<WorldFace> {
+    val at = mission.steps[number].mark!!
+    val from = mission.steps.take(number).lastOrNull { it.mark != null && it.mark != at }?.mark ?: Spot(0f, 0f, 0f)
+    val yaw = Math.toDegrees(kotlin.math.atan2((at.x - from.x).toDouble(), (at.z - from.z).toDouble())).toFloat()
+    return gateFaces(Gate(at, yaw), next = true)
 }

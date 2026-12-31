@@ -3,6 +3,7 @@ package yard.drone.app.ui
 import androidx.compose.ui.graphics.Color
 import yard.drone.app.sim.Gate
 import yard.drone.app.sim.LandingRun
+import yard.drone.app.sim.Lost
 import yard.drone.app.sim.Spot
 import kotlin.math.PI
 import kotlin.math.cos
@@ -80,6 +81,31 @@ internal fun targetFaces(target: Spot, next: Boolean, floorAt: (Float, Float) ->
         }
     }
     return faces
+}
+
+/** Whoever a job searches for, standing at [at]: a hiker with an arm up, or someone on a raft. */
+internal fun lostFaces(what: Lost, at: Spot): List<WorldFace> {
+    val b = WorldBuilder()
+    val skin = Color(0xFFD9A07A)
+    val red = Color(0xFFE0281E)
+    fun box(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float, color: Color) =
+        b.addBox(b.solid, at.x + x0, at.y + y0, at.z + z0, at.x + x1, at.y + y1, at.z + z1, color, Finish.PAINT)
+    val floor = if (what == Lost.RAFT) 0.35f else 0f
+    if (what == Lost.RAFT) {
+        box(-1.5f, -0.2f, -1.1f, 1.5f, 0.35f, 1.1f, Color(0xFF3A4046))
+        for (side in listOf(-1.3f, 0.9f)) box(-1.7f, -0.2f, side, 1.7f, 0.6f, side + 0.4f, GoalOrange)
+        for (end in listOf(-1.7f, 1.3f)) box(end, -0.2f, -1.3f, end + 0.4f, 0.6f, 1.3f, GoalOrange)
+    }
+    val trousers = Color(0xFF2B3A55)
+    for (leg in listOf(-0.2f, 0.03f)) box(leg, floor, -0.1f, leg + 0.17f, floor + 0.85f, 0.1f, trousers)
+    box(-0.27f, floor + 0.85f, -0.16f, 0.27f, floor + 1.5f, 0.16f, red)
+    box(-0.2f, floor + 0.9f, -0.36f, 0.2f, floor + 1.45f, -0.16f, Color(0xFFE8B02E))
+    box(-0.12f, floor + 1.53f, -0.12f, 0.12f, floor + 1.8f, 0.12f, skin)
+    box(-0.14f, floor + 1.72f, -0.14f, 0.14f, floor + 1.86f, 0.14f, red)
+    // One arm waves, the other hangs down.
+    box(0.27f, floor + 1.35f, -0.07f, 0.41f, floor + 2.05f, 0.07f, red)
+    box(-0.41f, floor + 0.85f, -0.07f, -0.27f, floor + 1.45f, 0.07f, red)
+    return b.solid
 }
 
 /** The drone without its propellers. It looks north, and its feet are at height 0. */
