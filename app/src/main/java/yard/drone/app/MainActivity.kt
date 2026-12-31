@@ -20,6 +20,7 @@ import yard.drone.app.protocol.Axes
 import yard.drone.app.sim.SpeedMode
 import yard.drone.app.ui.CrashNote
 import yard.drone.app.ui.ScreenStay
+import yard.drone.app.ui.Vibration
 import yard.drone.app.ui.YardApp
 import yard.drone.app.ui.YardViewModel
 import yard.drone.app.usb.LinkPhase
@@ -38,13 +39,12 @@ class MainActivity : ComponentActivity() {
         CrashNote.listen(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
+        val vibration = Vibration(this)
+        model.onBuzz = vibration::play
         link = RcLink(
             this,
             ::onLink,
             ::onRemoteMode,
-            ::onRemoteReturn,
-            ::onRemoteFunction,
-            ::onRemoteCameraMode,
             onRemote = { model.controller.meet(it) },
             onButton = ::onRemoteButton,
             onCable = { model.controller.cable = it },
@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        model.onBuzz = {}
         handler.removeCallbacks(clearKeepScreen)
         if (::link.isInitialized) link.destroy()
         if (::pads.isInitialized) pads.stop()
@@ -120,25 +121,9 @@ class MainActivity : ComponentActivity() {
         if (stay.mode(next, now)) holdScreen(now)
     }
 
-    private fun onRemoteReturn(returning: Boolean) {
-        model.onRemoteReturn(returning)
-        val now = System.currentTimeMillis()
-        if (stay.returnHome(returning, now)) holdScreen(now)
-    }
-
-    private fun onRemoteFunction() {
-        model.onRemoteFunction()
-        holdPress()
-    }
-
-    private fun onRemoteCameraMode() {
-        model.onRemoteCameraMode()
-        holdPress()
-    }
-
-    private fun onRemoteButton(code: Int) {
-        model.onRemoteButton(code)
-        holdPress()
+    private fun onRemoteButton(code: Int, down: Boolean) {
+        model.onRemoteButton(code, down)
+        if (down) holdPress()
     }
 
     /** A gamepad does not count as touching the screen, so it has to keep the phone awake here. */

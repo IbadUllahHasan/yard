@@ -57,7 +57,7 @@ internal fun CameraButtons(model: YardViewModel, modifier: Modifier) {
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .background(if (chosen) Color.White else Color.Transparent, RoundedCornerShape(14.dp))
-                            .clickable { model.selectCapture(kind) }
+                            .tappable { model.selectCapture(kind) }
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
@@ -78,7 +78,7 @@ internal fun CameraButtons(model: YardViewModel, modifier: Modifier) {
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .background(Panel, RoundedCornerShape(6.dp))
-                    .clickable(enabled = last.uri != null) { last.uri?.let { context.showInGallery(it, last.film) } }
+                    .tappable(enabled = last.uri != null) { last.uri?.let { context.showInGallery(it, last.film) } }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             )
         }
@@ -112,7 +112,7 @@ private fun RoundChip(label: String, action: String, on: Boolean, enabled: Boole
             .size(38.dp)
             .background(if (on) Color.White else Shade, CircleShape)
             .border(1.5.dp, Color.White.copy(alpha = if (enabled || on) 1f else 0.4f), CircleShape)
-            .clickable(enabled = enabled, onClickLabel = action, role = Role.Button, onClick = onClick),
+            .tappable(enabled = enabled, onClickLabel = action, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -156,7 +156,7 @@ internal fun ShotBar(model: YardViewModel, modifier: Modifier) {
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier
                                 .background(Color.White, RoundedCornerShape(8.dp))
-                                .clickable { model.startShot(shot) }
+                                .tappable { model.startShot(shot) }
                                 .padding(horizontal = 9.dp, vertical = 7.dp),
                         )
                     }

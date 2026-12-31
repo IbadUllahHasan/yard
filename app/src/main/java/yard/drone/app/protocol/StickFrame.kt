@@ -25,14 +25,16 @@ object StickFrame {
     private const val MODE_SPORT = 0x00
     private const val MODE_NORMAL = 0x10
     private const val MODE_CINE = 0x20
+    private const val MODE_BITS = 0x30 shl 8
+
+    /** Byte 29. The public RC reader names these "fn", "photo_video" and "shutter". */
+    private const val FUNCTION = 0x02
+    private const val CAMERA_MODE = 0x04
+    const val SHUTTER = 0x60
     private const val RETURN_HOME = 0x80
 
-    /** Fn, byte 29. The same button word the public RC reader names "fn". */
-    private const val FUNCTION = 0x02
-
-    /** Camera mode switch, byte 29. The same reader names this bit "photo_video". */
-    private const val CAMERA_MODE = 0x04
-    private const val KNOWN_BITS = (0x30 shl 8) or RETURN_HOME or FUNCTION or CAMERA_MODE
+    /** These rest at zero on every remote. */
+    const val NAMED_BUTTONS = FUNCTION or CAMERA_MODE or SHUTTER or RETURN_HOME
 
     /**
      * Default map from the public reader: right horizontal at 13, right vertical at 16,
@@ -71,34 +73,10 @@ object StickFrame {
     }
 
     /**
-     * Return-to-home press is bit 0x80 of byte 29. That is the landing control.
-     * The mode byte next to it is not this press.
+     * The two button bytes without the mode switch, or null when this frame is not a button reply.
+     * Return and pause is bit 0x80, and the shutter reportedly 0x60. The others have no names yet.
      */
-    fun returningHome(frame: ByteArray): Boolean? {
-        if (buttonReplyWord(frame) == null) return null
-        return (frame[29].toInt() and RETURN_HOME) != 0
-    }
-
-    /** Fn press on byte 29. Null when this frame is not a button reply. */
-    fun functionDown(frame: ByteArray): Boolean? = buttonBit(frame, FUNCTION)
-
-    /**
-     * Camera mode switch is bit 0x04 of byte 29. That is the photo/video press.
-     * It is not Fn, not return-to-home, and not the flight-mode byte.
-     * Null when this frame is not a button reply.
-     */
-    fun cameraModeDown(frame: ByteArray): Boolean? = buttonBit(frame, CAMERA_MODE)
-
-    /**
-     * What is left of the two button bytes without the mode switch, Fn, the camera button and return to home.
-     * Nobody has written down which bit is the shutter, so the pilot shows Yard by pressing it.
-     */
-    fun extraBits(frame: ByteArray): Int? = buttonReplyWord(frame)?.and(KNOWN_BITS.inv())
-
-    private fun buttonBit(frame: ByteArray, mask: Int): Boolean? {
-        if (buttonReplyWord(frame) == null) return null
-        return (frame[29].toInt() and mask) != 0
-    }
+    fun buttons(frame: ByteArray): Int? = buttonReplyWord(frame)?.and(MODE_BITS.inv())
 
     private fun buttonReplyWord(frame: ByteArray): Int? {
         if (frame.size != 58) return null

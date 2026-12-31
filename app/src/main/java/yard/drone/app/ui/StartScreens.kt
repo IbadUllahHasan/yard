@@ -3,7 +3,6 @@ package yard.drone.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -122,7 +121,7 @@ internal fun WelcomeScreen(model: YardViewModel, onChangelog: () -> Unit) {
                     Text(
                         if (known.isEmpty()) "Add your name" else "Change",
                         color = Muted,
-                        modifier = Modifier.focusRing(RoundedCornerShape(8.dp)).clickable { naming = true }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.focusRing(RoundedCornerShape(8.dp)).tappable { naming = true }.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -141,7 +140,7 @@ internal fun WelcomeScreen(model: YardViewModel, onChangelog: () -> Unit) {
                 .align(Alignment.BottomEnd)
                 // A gamepad would end up here on its way to Start.
                 .focusProperties { canFocus = false }
-                .clickable(onClickLabel = "What changed", onClick = onChangelog)
+                .tappable(onClickLabel = "What changed", onClick = onChangelog)
                 .padding(16.dp),
         )
     }
@@ -161,7 +160,7 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BackArrow(
-                    Modifier.clickable(onClickLabel = "Back", onClick = model::openWelcome).padding(end = 10.dp),
+                    Modifier.tappable(onClickLabel = "Back", onClick = model::openWelcome).padding(end = 10.dp),
                 )
                 Text(
                     "Choose a flight",
@@ -242,7 +241,13 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
                     "Set up and test",
                     color = Color.White,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.focusRing(RoundedCornerShape(8.dp)).clickable(onClick = model::openController).padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.focusRing(RoundedCornerShape(8.dp)).tappable(onClick = model::openController).padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+                if (model.phase is LinkPhase.Connected) Text(
+                    "Learn its buttons",
+                    color = StarGold,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.tappable(onClick = model::openGuide).padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
             WhiteButton("Fly", model::openFlight, Modifier.fillMaxWidth().firstForPad(model))
@@ -309,7 +314,7 @@ private fun MissionRow(model: YardViewModel, mission: Mission, total: Int, modif
         modifier
             .focusRing(RoundedCornerShape(8.dp))
             .background(if (selected) Color.White else Color(0xFF2A2A2E), RoundedCornerShape(8.dp))
-            .clickable(enabled = open) { model.selectMission(mission) }
+            .tappable(enabled = open) { model.selectMission(mission) }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -348,7 +353,7 @@ private fun MapCard(map: FlightMap, selected: Boolean, modifier: Modifier, onCli
             .focusRing(shape)
             .background(Panel, shape)
             .border(2.dp, if (selected) Color.White else Color.Transparent, shape)
-            .clickable(onClick = onClick)
+            .tappable(onClick = onClick)
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

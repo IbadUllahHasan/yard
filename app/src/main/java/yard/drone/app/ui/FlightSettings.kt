@@ -65,6 +65,7 @@ internal fun FlightSettings(model: YardViewModel) {
             Choice("Your best race", listOf(true, false), model.ghosts, { if (it) "Flies along" else "Hidden" }, model::selectGhosts)
         }
         Choice("Sound", Loudness.entries, model.loudness, { it.label }, model::selectLoudness)
+        Choice("Vibration", listOf(true, false), model.vibrates, { if (it) "On" else "Off" }, model::selectVibration)
         Choice("Units", Units.entries, model.units, { it.label }, model::selectUnits)
         Choice("Graphics", Graphics.entries, model.graphics, { it.label }, model::selectGraphics)
         model.pictureNow?.let {

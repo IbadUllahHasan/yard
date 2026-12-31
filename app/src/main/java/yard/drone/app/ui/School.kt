@@ -38,7 +38,7 @@ internal enum class Mission(
                 Step.Reach("Push the right stick up to fly forward through the ring.", Spot(9f, 4f, 9f)),
                 Step.Reach("Push the right stick to the left to slide sideways to the next ring.", Spot(0f, 4f, 18f)),
                 Step.Tilt("Pull the slider on the right edge down to look straight down.", -70f),
-                Step.Land("Tap Return home. The drone flies back and lands by itself.", PAD, onPad = true),
+                Step.Land("Tap Land, then hold Return home. The drone flies back and lands by itself.", PAD, onPad = true),
             )
         },
     ),
@@ -113,7 +113,7 @@ internal enum class Mission(
             listOf(
                 Step.Reach("Climb over the roofs to the ring.", Spot(0f, 16f, 40f)),
                 Step.Reach("A little further.", Spot(-70f, 16f, 40f)),
-                Step.Land("Low battery. Fly home now, or tap Return home.", PAD, onPad = true),
+                Step.Land("Low battery. Fly home now, or tap Land and hold Return home.", PAD, onPad = true),
             )
         },
     ),

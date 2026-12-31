@@ -64,7 +64,7 @@ private fun MenuRow(label: String, main: Boolean, onClick: () -> Unit, modifier:
             .fillMaxWidth()
             .focusRing(RoundedCornerShape(10.dp))
             .background(if (main) Color.White else Color(0xFF2A2A2E), RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .tappable(onClick = onClick)
             .padding(vertical = 11.dp),
     )
 }

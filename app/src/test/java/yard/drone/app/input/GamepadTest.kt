@@ -12,7 +12,7 @@ import yard.drone.app.protocol.Duml
 import yard.drone.app.protocol.StickFrame
 import yard.drone.app.ui.FlightSettingsTest
 import yard.drone.app.usb.ConnectPlan
-import yard.drone.app.usb.ExtraButtons
+import yard.drone.app.usb.ButtonWatch
 
 internal fun stick(id: Int) = PadAxis(id, -1f, 1f, 0.05f)
 internal fun trigger(id: Int) = PadAxis(id, 0f, 1f, 0f)
@@ -151,16 +151,80 @@ class GamepadTest {
     }
 
     @Test
-    fun theRemotesOtherButtonsArePressesAndItsKnownOnesAreNot() {
+    fun theRemotesButtonsGoDownAndUp() {
         fun reply(high: Int, low: Int) = Duml.encode(0x06, 0x0A, Duml.CMD_TYPE, Duml.CMD_SET, Duml.BUTTON_POLL,
             ByteArray(45).also { it[17] = high.toByte(); it[18] = low.toByte() }, sequence = 1)
-        val extras = ExtraButtons()
-        fun press(high: Int, low: Int) = extras.pressed(StickFrame.extraBits(reply(high, low))!!)
         assertEquals(58, reply(0, 0).size)
-        assertEquals("what it holds at the start is not a press", emptyList<Int>(), press(0x11, 0x00))
-        assertEquals(emptyList<Int>(), press(0x21, 0x86))
-        assertEquals(listOf(REMOTE_BUTTONS + 14), press(0x51, 0x00))
-        assertEquals(emptyList<Int>(), press(0x51, 0x00))
-        assertEquals(listOf(REMOTE_BUTTONS + 3), press(0x11, 0x08))
+        val watch = ButtonWatch()
+        fun read(high: Int, low: Int) = watch.read(StickFrame.buttons(reply(high, low))!!).map { it.code to it.down }
+        assertEquals("what it holds at the start is not a press", emptyList<Any>(), read(0x11, 0x02))
+        assertEquals(listOf(RemoteButton.FN to false), read(0x21, 0x00))
+        assertEquals("the mode switch is no button", emptyList<Any>(), read(0x01, 0x00))
+        assertEquals(listOf(RemoteButton.SHUTTER to true), read(0x01, 0x20))
+        assertEquals("its second bit is the same button", emptyList<Any>(), read(0x01, 0x60))
+        assertEquals(listOf(RemoteButton.SHUTTER to false, RemoteButton.PAUSE to true), read(0x01, 0x80))
+        assertEquals(listOf(RemoteButton.PAUSE to false, REMOTE_BUTTONS + 14 to true), read(0x41, 0x00))
+    }
+
+    private val done = mutableListOf<Any>()
+    private var two = true
+    private val keys = RemoteKeys({ done += it }, { done += "held" }, { two })
+
+    @Test
+    fun aShortPressAndALongOneOfTheReturnButtonAreTwoThings() {
+        keys.down(RemoteButton.PAUSE, 0)
+        keys.frame(900, 0f)
+        keys.up(RemoteButton.PAUSE, 900)
+        keys.down(RemoteButton.PAUSE, 2_000)
+        keys.frame(3_000, 0f)
+        keys.frame(4_000, 0f)
+        keys.up(RemoteButton.PAUSE, 4_100)
+        assertEquals(listOf(RemoteButton.PAUSE, "held"), done)
+        // A remote that goes away with the button down does not fly the drone home.
+        keys.down(RemoteButton.PAUSE, 5_000)
+        keys.letGo()
+        keys.frame(7_000, 0f)
+        assertEquals(2, done.size)
+    }
+
+    @Test
+    fun fnTellsOnePressFromTwoAndFromTheDial() {
+        fun fn(at: Long) {
+            keys.down(RemoteButton.FN, at)
+            keys.up(RemoteButton.FN, at + 60)
+        }
+        fn(0)
+        keys.frame(300, 0f)
+        assertEquals(emptyList<Any>(), done)
+        keys.frame(500, 0f)
+        fn(1_000)
+        fn(1_200)
+        keys.frame(2_000, 0f)
+        assertEquals(listOf(RemoteButton.FN, RemoteButton.FN_TWICE), done)
+        keys.down(RemoteButton.FN, 3_000)
+        keys.frame(3_100, 0.5f)
+        assertTrue(keys.zooms)
+        keys.up(RemoteButton.FN, 3_200)
+        keys.frame(4_000, 0f)
+        assertEquals("with the dial it is no press", 2, done.size)
+        two = false
+        fn(5_000)
+        assertEquals("nothing to wait for", RemoteButton.FN, done.last())
+    }
+
+    @Test
+    fun theRemotesJobsCanBeChangedAndComeBack() {
+        assertEquals(PadJob.PHOTO, desk.press(RemoteButton.SHUTTER))
+        assertEquals("Fn, twice", desk.buttonOf(PadJob.MAP))
+        assertFalse(desk.isChanged)
+        desk.learnButton(PadJob.PHOTO)
+        assertNull(desk.press(RemoteButton.FN))
+        val later = ControllerDesk(FlightSettingsTest.MapPrefs(store))
+        assertEquals(PadJob.PHOTO, later.press(RemoteButton.FN))
+        assertNull(later.press(RemoteButton.SHUTTER))
+        assertEquals(PadJob.CAPTURE, later.press(RemoteButton.MODE))
+        assertTrue(later.isChanged)
+        later.forget()
+        assertEquals(PadJob.LEVEL, later.press(RemoteButton.FN))
     }
 }

@@ -52,6 +52,9 @@ internal class Shot(
     val life: List<Pose> = emptyList(),
     /** Where the pilot's best race was at this moment. */
     val ghost: AircraftState? = null,
+    /** Where the picture's lower left corner is on the screen. It may lie outside. */
+    val left: Int = 0,
+    val bottom: Int = 0,
 )
 
 /**
@@ -542,7 +545,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     fun draw(chain: SwapChain, frameNanos: Long, shot: Shot, seconds: Float, clock: Float): Boolean {
         val width = shot.width
         val height = shot.height
-        view.viewport = Viewport(0, 0, width, height)
+        view.viewport = Viewport(shot.left, shot.bottom, width, height)
         if (haze.enabled != shot.hazy) {
             haze.enabled = shot.hazy
             showHaze()

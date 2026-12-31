@@ -59,8 +59,8 @@ class ControllerDesk(private val prefs: SharedPreferences) {
     /** What the phone sees on its USB cable, for the report. Empty when it sees nothing. */
     var cable by mutableStateOf("")
 
-    /** The extra buttons of a DJI remote. Its Fn, camera and return buttons keep their jobs. */
-    var remoteButtons by mutableStateOf(prefs.getString(REMOTE_KEY, null)?.let(PadSetup::parse)?.buttons.orEmpty())
+    /** What the buttons of a DJI remote do. */
+    var remoteButtons by mutableStateOf(prefs.getString(REMOTE_KEY, null)?.let(PadSetup::parse)?.buttons ?: RemoteButton.standard)
         private set
 
     /** Where the gamepad's sticks are, for the flight. */
@@ -82,7 +82,7 @@ class ControllerDesk(private val prefs: SharedPreferences) {
     private var learned = emptyMap<PadStick, AxisPick>()
 
     val isChanged: Boolean
-        get() = pad?.let { setup != PadSetup.default(it) } == true || remoteButtons.isNotEmpty()
+        get() = pad?.let { setup != PadSetup.default(it) } == true || remoteButtons != RemoteButton.standard
 
     fun plug(next: Pad) {
         if (next == pad) return
@@ -145,7 +145,7 @@ class ControllerDesk(private val prefs: SharedPreferences) {
 
     fun buttonOf(job: PadJob): String? {
         val code = setup?.buttons?.entries?.firstOrNull { it.value == job }?.key
-            ?: remoteButtons.entries.firstOrNull { it.value == job }?.key
+            ?: remoteButtons.takeIf { remote != null || pad == null }.orEmpty().entries.firstOrNull { it.value == job }?.key
         val pad = pad
         val trigger = when (job) {
             PadJob.TILT_UP -> setup?.tiltUp
@@ -183,7 +183,7 @@ class ControllerDesk(private val prefs: SharedPreferences) {
     fun forget() {
         learning = null
         val edit = prefs.edit().remove(REMOTE_KEY)
-        remoteButtons = emptyMap()
+        remoteButtons = RemoteButton.standard
         pad?.let {
             edit.remove(it.key)
             setup = PadSetup.default(it)
@@ -198,12 +198,12 @@ class ControllerDesk(private val prefs: SharedPreferences) {
 
     private fun give(code: Int, job: PadJob) {
         learning = null
-        if (code >= REMOTE_BUTTONS) {
-            remoteButtons = PadSetup(emptyMap(), null, null, remoteButtons).with(code, job).buttons
-            prefs.edit().putString(REMOTE_KEY, PadSetup(emptyMap(), null, null, remoteButtons).write()).apply()
-        } else {
-            keep((setup ?: return).with(code, job))
-        }
+        if (code >= REMOTE_BUTTONS) giveRemote(code, job) else keep((setup ?: return).with(code, job))
+    }
+
+    fun giveRemote(code: Int, job: PadJob) {
+        remoteButtons = PadSetup(emptyMap(), null, null, remoteButtons).with(code, job).buttons
+        prefs.edit().putString(REMOTE_KEY, PadSetup(emptyMap(), null, null, remoteButtons).write()).apply()
     }
 
     private fun learnStick(pad: Pad) {
@@ -239,7 +239,7 @@ class ControllerDesk(private val prefs: SharedPreferences) {
     }
 
     private companion object {
-        const val REMOTE_KEY = "remote_buttons"
+        const val REMOTE_KEY = "remote_jobs"
 
         /** This close to where it rested, a stick counts as let go. */
         const val BACK = 0.3f

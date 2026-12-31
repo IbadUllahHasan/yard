@@ -2,6 +2,7 @@ package yard.drone.app.ui
 
 import android.app.Application
 import android.content.SharedPreferences
+import yard.drone.app.input.RemoteButton
 import yard.drone.app.physics.Battery
 import yard.drone.app.physics.ObstacleKind
 import yard.drone.app.physics.Presets
@@ -89,7 +90,7 @@ class WholeFlightTest {
         val model = yard()
         assertEquals(Screen.WELCOME, model.screen)
         model.hold(climb = 1f, seconds = 3.0)
-        model.onRemoteFunction()
+        model.press(RemoteButton.FN_TWICE)
         model.takeOff()
         assertEquals(0f, model.aircraft.y, 0f)
         assertFalse(model.sidebarOpen)
@@ -298,19 +299,136 @@ class WholeFlightTest {
         assertTrue(hypot(model.aircraft.x, model.aircraft.z) < 1f)
     }
 
+    /** A short press of a button on the DJI remote. */
+    private fun YardViewModel.press(code: Int) {
+        onRemoteButton(code, true)
+        run(0.1)
+        onRemoteButton(code, false)
+        run(0.5)
+    }
+
     @Test
-    fun aRemoteThatKeepsSayingItIsNotReturningDoesNotStopAReturn() {
+    fun holdingTheReturnButtonFliesHomeAndAShortPressStopsTheDrone() {
         val model = flying()
         model.hold(climb = 1f, seconds = 3.0)
-        model.onRemoteReturn(false)
-        model.toggleReturnHome()
-        model.onRemoteReturn(false)
-        assertTrue(model.returnHome)
-        model.toggleReturnHome()
-        model.onRemoteReturn(true)
-        assertTrue(model.returnHome)
-        model.onRemoteReturn(false)
+        model.hold(forward = -1f, seconds = 3.0)
+        model.onRemoteButton(RemoteButton.PAUSE, true)
+        model.run(0.8)
         assertFalse(model.returnHome)
+        model.run(0.4)
+        assertTrue(model.returnHome)
+        model.onRemoteButton(RemoteButton.PAUSE, false)
+        model.run(1.0)
+        assertTrue("letting go does not stop it", model.returnHome)
+        model.press(RemoteButton.PAUSE)
+        assertFalse(model.returnHome)
+
+        // With the stick held, the drone stops all the same, until the stick has been let go.
+        model.onTouch(Axes.center().copy(rightY = -1f))
+        model.run(2.0)
+        assertTrue(hypot(model.aircraft.vx, model.aircraft.vz) > 3f)
+        model.press(RemoteButton.PAUSE)
+        model.run(3.0)
+        assertEquals(0f, hypot(model.aircraft.vx, model.aircraft.vz), 0.6f)
+        model.onTouch(Axes.center())
+        model.run(0.5)
+        model.onTouch(Axes.center().copy(rightY = -1f))
+        model.run(2.0)
+        assertTrue(hypot(model.aircraft.vx, model.aircraft.vz) > 5f)
+    }
+
+    @Test
+    fun theRemotesButtonsFilmLookDownAndOpenTheMap() {
+        val model = flying()
+        model.press(RemoteButton.SHUTTER)
+        assertEquals(1, model.photosAsked)
+        model.press(RemoteButton.MODE)
+        assertEquals(Capture.VIDEO, model.capture)
+        model.press(RemoteButton.SHUTTER)
+        assertTrue(model.filming)
+        model.press(RemoteButton.SHUTTER)
+        assertFalse(model.filming)
+        model.press(RemoteButton.FN)
+        model.run(1.0)
+        assertEquals(-90f, model.aircraft.gimbalDeg, 0f)
+        model.press(RemoteButton.FN)
+        model.run(1.0)
+        assertEquals(0f, model.aircraft.gimbalDeg, 0f)
+        repeat(2) {
+            repeat(2) {
+                model.onRemoteButton(RemoteButton.FN, true)
+                model.onRemoteButton(RemoteButton.FN, false)
+                model.run(0.1)
+            }
+            assertEquals(it == 0, model.mapOpen)
+        }
+        assertEquals("two presses do not also tilt the camera", 0f, model.aircraft.gimbalDeg, 0f)
+    }
+
+    @Test
+    fun theSameButtonTakesOffAndLands() {
+        val model = flying()
+        val felt = mutableListOf<Buzz>()
+        model.onBuzz = { felt += it }
+        model.hold(climb = 1f, seconds = 3.0)
+        model.hold(forward = 1f, seconds = 2.0)
+        model.toggleLandMenu()
+        assertTrue(model.landMenu)
+        model.run(7.0)
+        assertFalse("it goes away by itself", model.landMenu)
+        model.landHere()
+        assertEquals(Stage.LANDING, model.stage)
+        model.run(1.0)
+        assertTrue(model.aircraft.vy < -0.5f)
+        // The left stick up stops it, and so does the button.
+        model.hold(climb = 1f, seconds = 0.5)
+        assertEquals(Stage.FLYING, model.stage)
+        model.landHere()
+        model.stopLanding()
+        assertEquals(Stage.FLYING, model.stage)
+        model.landHere()
+        val at = model.aircraft
+        model.run(60.0) { model.summary != null }
+        assertNull(model.summary!!.crash)
+        assertEquals(at.z, model.aircraft.z, 2f)
+        assertEquals(listOf(Buzz.LAND), felt)
+        model.reset()
+        assertFalse(model.landsHere)
+        model.selectVibration(false)
+        model.press(RemoteButton.MODE)
+        assertEquals(1, felt.size)
+    }
+
+    @Test
+    fun aChosenLandingTurnsIntoAReturnAndTheEmptyBatteryTakesOver() {
+        val model = flying()
+        model.hold(climb = 1f, seconds = 5.0)
+        model.hold(forward = -1f, seconds = 2.0)
+        model.landHere()
+        model.toggleReturnHome()
+        assertTrue(model.returnHome)
+        assertFalse(model.landsHere)
+        assertEquals(Stage.FLYING, model.stage)
+        model.toggleReturnHome()
+        model.run(2400.0) { model.returnsInSeconds != null }
+        model.keepFlying()
+        model.run(400.0) { model.stage == Stage.LANDING }
+        assertFalse("this one is the battery's", model.landsHere)
+        model.stopLanding()
+        model.landHere()
+        assertEquals(Stage.LANDING, model.stage)
+        assertFalse(model.landsHere)
+    }
+
+    @Test
+    fun nobodyLandsOnTheLakeByAccident() {
+        val model = flying(FlightMap.LAKESIDE)
+        model.hold(climb = 1f, seconds = 4.0)
+        model.hold(forward = 1f, seconds = 9.0)
+        assertTrue(builtWorld(FlightMap.LAKESIDE).terrain.isWater(model.aircraft.x.toDouble(), model.aircraft.z.toDouble()))
+        model.landHere()
+        assertEquals(Stage.FLYING, model.stage)
+        assertTrue("water" in model.notice!!)
     }
 
     @Test

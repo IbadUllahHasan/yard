@@ -152,6 +152,7 @@ internal fun FlightMessage(model: YardViewModel, modifier: Modifier) {
         model.stage == Stage.CRASHED -> Unit
         // An answer to a tap, such as Reconnect, comes before the line that waits here anyway.
         model.stage == Stage.PARKED -> Note(notice ?: if (model.activity == Activity.SCHOOL) lessonIntro(model.mission) else startLine(model.activity), modifier)
+        model.landsHere -> Note(notice ?: "Landing here. The right stick moves the spot. Left stick up stops it.", modifier)
         model.stage == Stage.LANDING -> Note("Battery almost empty. Landing here. Steer with the right stick.", modifier)
         countdown != null -> Column(
             modifier.background(Panel, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -239,7 +240,7 @@ private fun Figure(name: String, value: String) {
 @Composable
 private fun DarkButton(label: String, onClick: () -> Unit) {
     Button(
-        onClick = onClick,
+        onClick = ticking(onClick),
         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2E), contentColor = Color.White),
     ) { Text(label, fontWeight = FontWeight.Bold) }
 }
@@ -279,7 +280,7 @@ internal fun lessonIntro(mission: Mission): String =
 @Composable
 internal fun WhiteButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
-        onClick = onClick,
+        onClick = ticking(onClick),
         modifier = modifier.focusRing(CircleShape),
         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Ink),
     ) { Text(label, fontWeight = FontWeight.Bold) }

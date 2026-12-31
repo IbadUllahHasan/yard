@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import com.google.android.filament.Engine
 import com.google.android.filament.Filament
@@ -31,7 +32,6 @@ import yard.drone.app.sim.Step
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -216,6 +216,7 @@ internal class FlightScene private constructor(context: Context, private val eng
      * Draws one picture. [pictureWidth] is how much of the surface, from the left, the open settings
      * leave free. [windTowardDeg] is a compass direction. [drone] is where to draw the drone, or null when
      * [eye] is its own camera, and [propSpeed] is 1 in a hover. From high above, haze would hide the map.
+     * [into] is the part of the surface to draw on, in its pixels, or null for all that is free.
      */
     fun draw(
         frameNanos: Long,
@@ -230,6 +231,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         filming: Boolean = false,
         life: List<Pose> = emptyList(),
         ghost: AircraftState? = null,
+        into: Rect? = null,
     ) {
         val chain = swapChain ?: return
         if (!uiHelper.isReadyToRender) return
@@ -242,10 +244,14 @@ internal class FlightScene private constructor(context: Context, private val eng
             uiHelper.setDesiredSize(size.width, size.height)
         }
         // The screen may still have its old size, so what counts is what is there now.
-        val width = (pictureWidth.toLong() * bufferWidth / surface.width).toInt().coerceIn(1, bufferWidth)
-        val height = bufferHeight
+        val across = bufferWidth.toFloat() / surface.width
+        val down = bufferHeight.toFloat() / surface.height
+        val width = if (into != null) (into.width * across).toInt().coerceAtLeast(1) else (pictureWidth * across).toInt().coerceIn(1, bufferWidth)
+        val height = if (into != null) (into.height * down).toInt().coerceAtLeast(1) else bufferHeight
+        val left = into?.let { (it.left * across).toInt() } ?: 0
+        val bottom = into?.let { bufferHeight - (it.top * down).toInt() - height } ?: 0
         if (firstNanos == 0L) firstNanos = frameNanos
-        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life, ghost)
+        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life, ghost, left, bottom)
         this.pictureWidth = pictureWidth.coerceIn(1, surface.width)
         // Starts over long before a phone's arithmetic gets coarse.
         val clock = ((frameNanos - firstNanos) / 1_000_000L % 600_000L) / 1000f
@@ -266,7 +272,8 @@ internal class FlightScene private constructor(context: Context, private val eng
         lastNanos = frameNanos
         if (first) return
         onPicture?.invoke(gapMs)
-        watch(gapMs)
+        // A small picture is quick to draw, which says nothing about a large one.
+        if (into == null) watch(gapMs)
     }
 
     /** The next picture, once more and larger. It has nothing on it that lies over the flight picture. */

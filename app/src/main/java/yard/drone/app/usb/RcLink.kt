@@ -19,7 +19,6 @@ import yard.drone.app.input.RemoteId
 import yard.drone.app.protocol.Axes
 import yard.drone.app.protocol.Duml
 import yard.drone.app.protocol.DumlStream
-import yard.drone.app.protocol.PressEdge
 import yard.drone.app.protocol.StickFrame
 import yard.drone.app.sim.SpeedMode
 import java.io.IOException
@@ -42,11 +41,8 @@ class RcLink(
     private val context: Context,
     private val onUpdate: (LinkPhase, Axes, Long) -> Unit,
     private val onMode: (SpeedMode) -> Unit = {},
-    private val onReturn: (Boolean) -> Unit = {},
-    private val onFunction: () -> Unit = {},
-    private val onCameraMode: () -> Unit = {},
     private val onRemote: (RemoteId) -> Unit = {},
-    private val onButton: (Int) -> Unit = {},
+    private val onButton: (Int, Boolean) -> Unit = { _, _ -> },
     private val onCable: (String) -> Unit = {},
 ) {
     private val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -71,8 +67,6 @@ class RcLink(
     /** What the last search on the remote's channels brought, for the report. */
     @Volatile
     private var channels = emptyList<ChannelLog>()
-    private val functionEdge = PressEdge()
-    private val cameraEdge = PressEdge()
 
     private val looking = object : Runnable {
         override fun run() {
@@ -247,7 +241,7 @@ class RcLink(
 
     private fun readLoop(port: BytePort, firstAt: Long, session: Session): String {
         val stream = DumlStream()
-        val extras = ExtraButtons()
+        val buttons = ButtonWatch()
         var lastFrame = firstAt
         var lastSim = firstAt
         while (session.live) {
@@ -267,15 +261,8 @@ class RcLink(
                 if (chunk.isEmpty() || !session.live) break
                 for (frame in stream.push(chunk)) {
                     StickFrame.flightMode(frame)?.let(::publishMode)
-                    StickFrame.returningHome(frame)?.let(::publishReturn)
-                    StickFrame.functionDown(frame)?.let { held ->
-                        if (functionEdge.rising(held)) publishFunction()
-                    }
-                    StickFrame.cameraModeDown(frame)?.let { held ->
-                        if (cameraEdge.rising(held)) publishCameraMode()
-                    }
-                    StickFrame.extraBits(frame)?.let { word ->
-                        for (button in extras.pressed(word)) main.post { onButton(button) }
+                    StickFrame.buttons(frame)?.let { word ->
+                        for ((code, down) in buttons.read(word)) main.post { onButton(code, down) }
                     }
                     val axes = StickFrame.parse(frame) ?: continue
                     lastFrame = System.currentTimeMillis()
@@ -296,18 +283,6 @@ class RcLink(
 
     private fun publishMode(mode: SpeedMode) {
         main.post { onMode(mode) }
-    }
-
-    private fun publishReturn(returning: Boolean) {
-        main.post { onReturn(returning) }
-    }
-
-    private fun publishFunction() {
-        main.post { onFunction() }
-    }
-
-    private fun publishCameraMode() {
-        main.post { onCameraMode() }
     }
 
     private companion object {

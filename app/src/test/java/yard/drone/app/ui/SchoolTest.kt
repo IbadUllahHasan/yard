@@ -19,7 +19,6 @@ import kotlin.math.sign
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -203,7 +202,7 @@ class SchoolTest {
         assertTrue(model.aircraft.z > before.z + 1f)
         // The menu takes the map's place.
         model.toggleMap()
-        model.onRemoteFunction()
+        model.openSidebar()
         assertTrue(model.sidebarOpen)
         assertFalse(model.mapOpen)
     }

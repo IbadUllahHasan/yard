@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -61,7 +60,7 @@ internal fun ControllerScreen(model: YardViewModel) {
     ) {
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BackArrow(Modifier.clickable(onClickLabel = "Back", onClick = model::closeController).padding(end = 10.dp))
+                BackArrow(Modifier.tappable(onClickLabel = "Back", onClick = model::closeController).padding(end = 10.dp))
                 Text("Test my controller", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             }
             Text(controllerName(desk), color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -108,7 +107,7 @@ internal fun ControllerScreen(model: YardViewModel) {
             }
             SideHeading("Buttons")
             Text(
-                if (desk.pad == null) "Fn opens the settings and the camera button starts again. The other buttons can do these:"
+                if (desk.pad == null) "Tap a line, then press the button for it. Holding the return button always flies home, and Fn with the dial zooms."
                 else "Tap a line, then press the button for it.",
                 color = Quiet,
                 style = MaterialTheme.typography.bodySmall,
@@ -123,7 +122,7 @@ internal fun ControllerScreen(model: YardViewModel) {
                         .padding(bottom = 4.dp)
                         .focusRing(RoundedCornerShape(8.dp))
                         .background(if (waits) Color.White else Color(0xFF2A2A2E), RoundedCornerShape(8.dp))
-                        .clickable { desk.learnButton(job) }
+                        .tappable { desk.learnButton(job) }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -144,7 +143,7 @@ internal fun ControllerScreen(model: YardViewModel) {
 
 @Composable
 private fun Waiting(text: String, onStop: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(8.dp)).clickable(onClick = onStop).padding(10.dp)) {
+    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(8.dp)).tappable(onClick = onStop).padding(10.dp)) {
         Text(text, color = Ink, fontWeight = FontWeight.Bold)
         Text("Then let it go. Tap here to stop.", color = Ink, style = MaterialTheme.typography.bodySmall)
     }

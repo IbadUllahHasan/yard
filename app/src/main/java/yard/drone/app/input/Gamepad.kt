@@ -9,11 +9,14 @@ import kotlin.math.max
 /** What a button on a controller can do in a flight. */
 enum class PadJob(val label: String) {
     TAKE_OFF("Take off, or return home"),
+    LAND("Land here"),
+    BRAKE("Stop and hold still"),
     PHOTO("Take a photo, or start and stop a video"),
     CAPTURE("Switch photo and video"),
     ZOOM("Zoom"),
     SLOWER("Slower flight mode"),
     FASTER("Faster flight mode"),
+    LEVEL("Camera straight ahead, or straight down"),
     TILT_UP("Tilt the camera up"),
     TILT_DOWN("Tilt the camera down"),
     VIEW("View from the drone, or from behind"),
@@ -146,6 +149,8 @@ data class PadSetup(
                     KeyEvent.KEYCODE_BUTTON_R2 to PadJob.TILT_UP,
                     KeyEvent.KEYCODE_BUTTON_START to PadJob.MENU,
                     KeyEvent.KEYCODE_BUTTON_SELECT to PadJob.SETTINGS,
+                    KeyEvent.KEYCODE_DPAD_UP to PadJob.LEVEL,
+                    KeyEvent.KEYCODE_DPAD_DOWN to PadJob.LAND,
                     KeyEvent.KEYCODE_DPAD_LEFT to PadJob.SLOWER,
                     KeyEvent.KEYCODE_DPAD_RIGHT to PadJob.FASTER,
                 ),
@@ -216,6 +221,11 @@ fun buttonName(code: Int, playStation: Boolean = false): String = when (code) {
     KeyEvent.KEYCODE_DPAD_LEFT -> "Pad left"
     KeyEvent.KEYCODE_DPAD_RIGHT -> "Pad right"
     in KeyEvent.KEYCODE_BUTTON_1..KeyEvent.KEYCODE_BUTTON_16 -> "Button ${code - KeyEvent.KEYCODE_BUTTON_1 + 1}"
+    RemoteButton.FN -> "Fn"
+    RemoteButton.FN_TWICE -> "Fn, twice"
+    RemoteButton.MODE -> "Photo/video"
+    RemoteButton.SHUTTER -> "Shutter"
+    RemoteButton.PAUSE -> "Return/pause"
     in REMOTE_BUTTONS..REMOTE_BUTTONS + 15 -> "Remote button ${code - REMOTE_BUTTONS + 1}"
     else -> "Button $code"
 }
