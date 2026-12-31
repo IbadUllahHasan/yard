@@ -75,17 +75,20 @@ private fun Panel(model: YardViewModel, onConnect: () -> Unit, onAskDisconnect: 
     val taps = remember { MutableInteractionSource() }
     Column(
         // Takes every tap, so that none falls through to what is under it.
-        modifier.fillMaxHeight().background(Color(0xF7161618)).clickable(taps, indication = null) { }.padding(start = 14.dp, end = 14.dp, top = 10.dp),
+        modifier.fillMaxHeight().background(Color(0xF71C1D20)).clickable(taps, indication = null) { },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BackArrow(Modifier.tappable(onClickLabel = "Back", onClick = model::closeSidebar).padding(end = 8.dp, top = 4.dp, bottom = 4.dp))
-            Text("Settings", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (model.stage != Stage.PARKED) Text("The flight waits", color = Muted, style = MaterialTheme.typography.bodySmall)
+        // Darker than the page, so that the tabs read as its head.
+        Column(Modifier.background(Color(0xFF0D0E10)).padding(start = 14.dp, end = 14.dp, top = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BackArrow(Modifier.tappable(onClickLabel = "Back", onClick = model::closeSidebar).padding(end = 8.dp, top = 4.dp, bottom = 4.dp))
+                Text("Settings", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                if (model.stage != Stage.PARKED) Text("The flight waits", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            LineTabs(SideTab.entries.map { Tab(it, it.label, if (it == SideTab.CONTROLS) 1.25f else if (it == SideTab.APP) 0.75f else 1f) }, model.sideTab, Modifier.padding(top = 2.dp)) { model.sideTab = it }
         }
-        SlidingTabs(SideTab.entries.map { Tab(it, it.label, if (it == SideTab.CONTROLS) 1.25f else if (it == SideTab.APP) 0.75f else 1f) }, model.sideTab, Modifier.padding(top = 8.dp)) { model.sideTab = it }
         AnimatedContent(
             model.sideTab,
-            Modifier.weight(1f).fillMaxWidth(),
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
             transitionSpec = { sideways(targetState > initialState) },
             contentAlignment = Alignment.TopStart,
             label = "tab",
