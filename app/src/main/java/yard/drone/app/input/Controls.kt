@@ -4,7 +4,7 @@ import yard.drone.app.protocol.Axes
 
 enum class Pace { LIVE, SLOW, SILENT }
 
-enum class StickOrigin { REMOTE, TOUCH }
+enum class StickOrigin { REMOTE, PAD, TOUCH }
 
 data class StickChoice(
     val axes: Axes,
@@ -15,7 +15,7 @@ data class StickChoice(
 /**
  * Left stick climbs and rotates. Right stick moves forward, back, and sideways.
  * Right on a stick is right for the aircraft, on the remote and on screen, with nothing to configure.
- * A remote sample is used until it is a full second old.
+ * A remote sample is used until it is a full second old. A gamepad flies while one of its sticks is pushed.
  */
 object Controls {
     const val SLOW_AFTER_MS = 250L
@@ -39,11 +39,12 @@ object Controls {
         )
     }
 
-    fun choose(remote: Axes?, ageMs: Long?, touch: Axes): StickChoice {
+    fun choose(remote: Axes?, ageMs: Long?, touch: Axes, pad: Axes = Axes.center()): StickChoice {
         if (remote != null && ageMs != null && ageMs < SILENT_AFTER_MS) {
             val pace = if (ageMs > SLOW_AFTER_MS) Pace.SLOW else Pace.LIVE
             return StickChoice(remote, StickOrigin.REMOTE, pace)
         }
+        if (pad != Axes.center()) return StickChoice(pad, StickOrigin.PAD, Pace.SILENT)
         return StickChoice(touch, StickOrigin.TOUCH, Pace.SILENT)
     }
 }

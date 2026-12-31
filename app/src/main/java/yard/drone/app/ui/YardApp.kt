@@ -111,7 +111,7 @@ internal fun sidebarWidth(screenWidth: Dp): Dp {
 }
 
 /** Grey at the bottom of the sidebar. Goes up by 0.1 on every apk. */
-internal const val APP_VERSION = "2.4"
+internal const val APP_VERSION = "2.5"
 
 /** Landscape width, in dp, of a wide phone such as an S23 Ultra. */
 internal const val WIDE_PHONE_WIDTH_DP = 800
@@ -125,6 +125,9 @@ internal val TopHudPadding = 4.dp
 internal const val MINIMAP_HALF_METERS = 36f
 
 internal val ScreenChangelog = listOf(
+    "Only a DJI remote could fly. Xbox, PlayStation and most other gamepads now do too, by Bluetooth or cable.",
+    "Buttons were fixed. The controller page now lets you choose what each button and each stick does.",
+    "Nobody knew which controllers work. The same page tests yours, and makes a report that you can share.",
     "The house at the top left did nothing. It now pauses the flight and asks what is next.",
     "Your best views were lost. The shutter now saves photos and videos in your gallery, without the sticks.",
     "Smooth filming was hard. Auto now flies a circle, a pull away, a rocket or a spiral, and films it.",
@@ -217,6 +220,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         LaunchedEffect(model.audible) { if (model.audible) playFlight(model.sound) }
         BackHandler(enabled = model.screen != Screen.WELCOME) {
             when {
+                model.controllerOpen -> model.closeController()
                 model.screen == Screen.CHOOSE -> model.openWelcome()
                 model.mapOpen -> model.toggleMap()
                 model.homeMenu -> model.closeHomeMenu()
@@ -292,6 +296,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
             }
         }
         }
+        if (model.controllerOpen) ControllerScreen(model)
         if (confirmDisconnect) {
             DisconnectDialog(
                 onDisconnect = {
@@ -328,6 +333,8 @@ private fun FlightHud(
 ) {
     val craft = model.aircraft
     val sticks = model.sticksOnScreen()
+    // A gamepad flies without the cable that the remote needs.
+    val padName = model.controller.pad?.name?.takeIf { model.phase !is LinkPhase.Connected }
     val screenWidth = LocalConfiguration.current.screenWidthDp
     val left = leftHudPadding(screenWidth)
     Box(
@@ -343,7 +350,7 @@ private fun FlightHud(
             HomeButton(model::openHomeMenu)
             // The open menu says this itself, and takes the width.
             if (!model.sidebarOpen) Text(
-                statusWord(model.phase, model.pace),
+                padName ?: statusWord(model.phase, model.pace),
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -351,7 +358,7 @@ private fun FlightHud(
                 modifier = Modifier
                     .padding(start = 2.dp)
                     .widthIn(max = if (screenWidth >= WIDE_PHONE_WIDTH_DP) 240.dp else 180.dp)
-                    .background(statusPillColor(model.phase, model.pace), RoundedCornerShape(4.dp))
+                    .background(if (padName != null) LiveGreen else statusPillColor(model.phase, model.pace), RoundedCornerShape(4.dp))
                     .clickable { model.toggleSidebar() }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
@@ -986,7 +993,10 @@ private fun SettingsSidebar(
         } else {
             OptionChip("Leave flight", false, Modifier.fillMaxWidth().padding(top = 8.dp), model::openChoice)
         }
-        ConnectButton(model.phase, onConnect, onAskDisconnect, Modifier.padding(top = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+            if (model.controller.pad == null) ConnectButton(model.phase, onConnect, onAskDisconnect, Modifier)
+            OptionChip("Controller setup and test", false, Modifier.weight(1f), model::openController)
+        }
         // A lesson belongs to its map.
         if (model.activity != Activity.SCHOOL) {
             SideHeading("Map")
@@ -1054,6 +1064,7 @@ internal fun OptionChip(label: String, selected: Boolean, modifier: Modifier, on
         color = if (selected) Ink else Color.White,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier
+            .focusRing(RoundedCornerShape(8.dp))
             .background(if (selected) Color.White else Color(0xFF2A2A2E), RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 7.dp),

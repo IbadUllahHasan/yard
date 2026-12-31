@@ -32,6 +32,7 @@ object StickFrame {
 
     /** Camera mode switch, byte 29. The same reader names this bit "photo_video". */
     private const val CAMERA_MODE = 0x04
+    private const val KNOWN_BITS = (0x30 shl 8) or RETURN_HOME or FUNCTION or CAMERA_MODE
 
     /**
      * Default map from the public reader: right horizontal at 13, right vertical at 16,
@@ -87,6 +88,12 @@ object StickFrame {
      * Null when this frame is not a button reply.
      */
     fun cameraModeDown(frame: ByteArray): Boolean? = buttonBit(frame, CAMERA_MODE)
+
+    /**
+     * What is left of the two button bytes without the mode switch, Fn, the camera button and return to home.
+     * Nobody has written down which bit is the shutter, so the pilot shows Yard by pressing it.
+     */
+    fun extraBits(frame: ByteArray): Int? = buttonReplyWord(frame)?.and(KNOWN_BITS.inv())
 
     private fun buttonBit(frame: ByteArray, mask: Int): Boolean? {
         if (buttonReplyWord(frame) == null) return null

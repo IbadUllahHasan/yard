@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
@@ -13,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import com.hoho.android.usbserial.driver.CdcAcmSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
+import yard.drone.app.input.RemoteId
 import yard.drone.app.protocol.Axes
 import yard.drone.app.protocol.Duml
 import yard.drone.app.protocol.DumlStream
@@ -42,6 +44,8 @@ class RcLink(
     private val onReturn: (Boolean) -> Unit = {},
     private val onFunction: () -> Unit = {},
     private val onCameraMode: () -> Unit = {},
+    private val onRemote: (RemoteId) -> Unit = {},
+    private val onButton: (Int) -> Unit = {},
 ) {
     private val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
     private val main = Handler(Looper.getMainLooper())
@@ -98,7 +102,7 @@ class RcLink(
             return
         }
         val raw = usb.deviceList.values.toList()
-        val listed = raw.map { ConnectPlan.Device(it.vendorId, it.productId, it.deviceName) }
+        val listed = raw.map { ConnectPlan.Device(it.vendorId, it.productId, it.deviceName, hasSerial(it)) }
         val permitted = raw.filter { usb.hasPermission(it) }.map { it.deviceName }.toSet()
         when (val choice = ConnectPlan.decide(listed, permitted)) {
             ConnectPlan.Choice.None -> publish(LinkPhase.NoDevice, Axes.center(), 0L)
@@ -114,6 +118,11 @@ class RcLink(
         }
     }
 
+    private fun hasSerial(device: UsbDevice): Boolean = (0 until device.interfaceCount).any {
+        val kind = device.getInterface(it).interfaceClass
+        kind == UsbConstants.USB_CLASS_COMM || kind == UsbConstants.USB_CLASS_CDC_DATA
+    }
+
     private fun permissionIntent(): PendingIntent {
         val intent = Intent(actionPermission).setPackage(context.packageName)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -125,6 +134,7 @@ class RcLink(
         stop()
         publish(LinkPhase.Probing, Axes.center(), 0L)
         running = true
+        onRemote(RemoteId(device.productName?.trim().orEmpty().ifEmpty { "USB remote" }, device.vendorId, device.productId))
         worker = thread(name = "yard-usb", isDaemon = true) {
             val connection = usb.openDevice(device)
             if (connection == null) {
@@ -165,6 +175,7 @@ class RcLink(
 
     private fun readLoop(port: BytePort, firstAt: Long) {
         val stream = DumlStream()
+        val extras = ExtraButtons()
         var lastFrame = firstAt
         var lastSim = firstAt
         while (running) {
@@ -190,6 +201,9 @@ class RcLink(
                         }
                         StickFrame.cameraModeDown(frame)?.let { held ->
                             if (cameraEdge.rising(held)) publishCameraMode()
+                        }
+                        StickFrame.extraBits(frame)?.let { word ->
+                            for (button in extras.pressed(word)) main.post { onButton(button) }
                         }
                         val axes = StickFrame.parse(frame) ?: continue
                         lastFrame = System.currentTimeMillis()

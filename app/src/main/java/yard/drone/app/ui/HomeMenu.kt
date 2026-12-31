@@ -43,7 +43,7 @@ internal fun HomeMenu(model: YardViewModel) {
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleLarge,
             )
-            MenuRow("Keep flying", main = true, model::closeHomeMenu)
+            MenuRow("Keep flying", main = true, model::closeHomeMenu, Modifier.firstForPad(model))
             MenuRow("Start again", main = false, model::reset)
             // A lesson belongs to its map.
             MenuRow(if (model.activity == Activity.SCHOOL) "Change lesson" else "Change map", main = false, model::openChoice)
@@ -53,14 +53,15 @@ internal fun HomeMenu(model: YardViewModel) {
 }
 
 @Composable
-private fun MenuRow(label: String, main: Boolean, onClick: () -> Unit) {
+private fun MenuRow(label: String, main: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Text(
         label,
         color = if (main) Ink else Color.White,
         fontWeight = FontWeight.SemiBold,
         textAlign = TextAlign.Center,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .focusRing(RoundedCornerShape(10.dp))
             .background(if (main) Color.White else Color(0xFF2A2A2E), RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 11.dp),

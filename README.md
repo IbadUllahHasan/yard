@@ -17,7 +17,7 @@
   <img src="docs/pictures/flying.jpg" alt="Flying towards a rock arch over the sea, seen from behind the drone" width="800">
 </p>
 
-You don't need a drone or a remote. Fly with the sticks on the screen, or [plug in a DJI RC-N1 controller](#-fly-with-a-controller) and practise with the real thing in your hands.
+You don't need a drone or a remote. Fly with the sticks on the screen, with a gamepad, or [with a DJI RC-N1 remote](#-fly-with-a-controller) and practise with the real thing in your hands.
 
 ## 🗺️ Four places to fly
 
@@ -46,7 +46,9 @@ Push the **left stick** up to take off. It also climbs and turns. The **right st
 
 ## 🎮 Fly with a controller
 
-Yard works with the **DJI RC-N1**, the remote that holds your phone at the top. You also need a USB-C data cable, because some cables only charge.
+**Xbox, PlayStation or another gamepad?** Connect it to your phone with Bluetooth or a cable, and fly. The left stick climbs and turns, the right stick moves you around, and **A** (**✕** on PlayStation) takes off. **Set up and test** lets you choose what each button does.
+
+**DJI remote?** Yard works with the **DJI RC-N1**, the remote that holds your phone at the top. You also need a USB-C data cable, because some cables only charge.
 
 1. Turn the remote on. Leave the drone off.
 2. Unplug the short cable that normally goes to your phone.
@@ -72,7 +74,7 @@ Not connecting? The [guide](docs/GUIDE.md) has fixes.
 
 **Does it go online?** No. The app doesn't ask for internet access.
 
-**Do other controllers work?** Yard is made for the RC-N1. Others haven't been tried.
+**Does my controller work?** Most gamepads should, and the DJI RC-N2 and RC-N3 should too, but only the RC-N1 has been flown for real so far. In Yard, open **Set up and test**, then share the report [here](../../issues). It helps everyone who has the same one.
 
 **Is it slow on your phone?** While flying, tap **⋯** at the top right and set **Graphics** to **Battery**.
 

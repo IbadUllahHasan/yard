@@ -195,7 +195,7 @@ class YardScreenTest {
         assertEquals(2.dp, leftHudPadding(988))
         assertTrue(leftHudPadding(988) < leftHudPadding(700))
         assertTrue(TopHudPadding < 12.dp)
-        assertEquals("2.4", APP_VERSION)
+        assertEquals("2.5", APP_VERSION)
         assertTrue(ScreenChangelog.size >= 8)
         assertTrue(ScreenChangelog.none { it.contains('\n') || it.length > 120 })
         assertTrue(ScreenChangelog.any { it.contains("was 1.2") && it.contains("now 1.3, grey at the bottom") && it.contains("tap opens") })

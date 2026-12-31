@@ -6,6 +6,8 @@ The picture stays on the existing camera: y is up, and the ground is x/z. Flight
 
 `StickFrame` still normalizes the remote. Right on a stick is right for the aircraft, on the remote and on screen, with nothing to configure. `Controls.command` is still the blend. `YardViewModel.frame` reads that blend, steps `Simulator`, and writes an `AircraftState` for the picture. Gimbal rate stays on `Aircraft.shape` and `Aircraft.GIMBAL_RATE_DEG`. The DUML codec, USB session, and stick parser are unchanged.
 
+`PadReader` is the only type that listens to Android's gamepad events. It hands a `Pad` with its axes, the axis values and the presses to the view model. `ControllerDesk` keeps the `PadSetup` for each model of pad, turns axis values into the same `Axes` the remote gives, and learns new buttons and sticks. In `Controls.choose` the remote comes first, then a gamepad with a stick pushed, then the screen. Presses that the flight does not take go on to Android, which moves through the menus with them. `ConnectPlan` leaves USB devices without a serial channel alone, so a gamepad on a cable stays with Android.
+
 ## Picture
 
 `ScenePainter` draws the flight picture with [Filament](https://github.com/google/filament), and `FlightScene` puts it on a `SurfaceView` that lies under the Compose readouts. The surface keeps its size when the settings open, and only the viewport on it narrows. The home arrow and the crosshair are still drawn by Compose, with `cameraPoint`. A test holds `cameraPoint` and the 3D camera to the same view.

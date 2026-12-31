@@ -16,6 +16,33 @@ If it doesn't connect:
 
 The phone does not charge from the remote.
 
+The RC-N2 and RC-N3 should work the same way, but nobody has tried them yet.
+
+## Fly with a gamepad
+
+Connect the gamepad in your phone's Bluetooth settings, or with a cable. Yard finds it by itself, and its name shows at the top left of the flight.
+
+| Xbox | PlayStation | In Yard |
+| :--- | :--- | :--- |
+| Left stick | Left stick | Climb, descend and turn |
+| Right stick | Right stick | Forward, back and sideways |
+| Triggers | L2 and R2 | Tilt the camera down and up |
+| A | Cross | Take off, or return home |
+| B | Circle | Open the big map |
+| X | Square | Zoom |
+| Y | Triangle | See the drone from behind, or fly from its camera |
+| Left bumper | L1 | Switch between photo and video |
+| Right bumper | R1 | Take a photo, or start and stop a video |
+| Cross left and right | Cross left and right | Slower and faster flight mode |
+| Menu | Options | Pause and menu |
+| View | Create | Settings |
+
+In the menus, move with the cross and pick with A. The sticks on the screen work too while the gamepad's sticks rest.
+
+**Set up and test**, on the screen where you choose a flight and in the settings, shows whether each stick and button arrives. There you can also choose what each button does, and which stick flies which way. Remotes for model planes that show up as a gamepad work the same way.
+
+**Share the report** sends the name of the controller, your phone's model and what worked, through whichever app you pick. Yard sends nothing by itself.
+
 ## Controls
 
 - **Left stick:** climb, descend and turn. **Right stick:** forward, back and sideways. Let go of both to hover.

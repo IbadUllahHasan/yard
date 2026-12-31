@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +16,7 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import yard.drone.app.input.PadReader
 import yard.drone.app.protocol.Axes
 import yard.drone.app.sim.SpeedMode
 import yard.drone.app.ui.ScreenStay
@@ -26,6 +29,7 @@ import yard.drone.app.usb.RcLink
 class MainActivity : ComponentActivity() {
     private val model: YardViewModel by viewModels()
     private lateinit var link: RcLink
+    private lateinit var pads: PadReader
     private val handler = Handler(Looper.getMainLooper())
     private val launchConnect = LaunchConnect()
     private val stay = ScreenStay.Hold()
@@ -49,8 +53,12 @@ class MainActivity : ComponentActivity() {
             ::onRemoteReturn,
             ::onRemoteFunction,
             ::onRemoteCameraMode,
+            onRemote = { model.controller.meet(it) },
+            onButton = ::onRemoteButton,
         )
         link.start()
+        pads = PadReader(this, model::onPad, ::onPadMove, model::onPadKey, ::onPadSide)
+        pads.start()
         setContent {
             YardApp(
                 model = model,
@@ -81,6 +89,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean = pads.move(event) || super.dispatchGenericMotionEvent(event)
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!pads.key(event)) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN) holdPress()
+        return true
+    }
+
     override fun onStart() {
         super.onStart()
         model.onVisible()
@@ -95,6 +111,7 @@ class MainActivity : ComponentActivity() {
         handler.removeCallbacks(connectOnce)
         handler.removeCallbacks(clearKeepScreen)
         if (::link.isInitialized) link.destroy()
+        if (::pads.isInitialized) pads.stop()
         super.onDestroy()
     }
 
@@ -129,6 +146,23 @@ class MainActivity : ComponentActivity() {
     private fun onRemoteCameraMode() {
         model.onRemoteCameraMode()
         holdPress()
+    }
+
+    private fun onRemoteButton(code: Int) {
+        model.onRemoteButton(code)
+        holdPress()
+    }
+
+    /** A gamepad does not count as touching the screen, so it has to keep the phone awake here. */
+    private fun onPadMove(values: Map<Int, Float>): Boolean {
+        val took = model.onPadMove(values)
+        val now = System.currentTimeMillis()
+        if (stay.sticks(model.controller.axes, now)) holdScreen(now)
+        return took
+    }
+
+    private fun onPadSide(code: Int) {
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) super.dispatchKeyEvent(KeyEvent(action, code))
     }
 
     private fun holdPress() {

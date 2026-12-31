@@ -13,8 +13,12 @@ import androidx.lifecycle.AndroidViewModel
 import yard.drone.app.audio.Cue
 import yard.drone.app.audio.FlightSound
 import yard.drone.app.audio.Loudness
+import yard.drone.app.input.ControllerDesk
 import yard.drone.app.input.Controls
 import yard.drone.app.input.Pace
+import yard.drone.app.input.Pad
+import yard.drone.app.input.PadJob
+import yard.drone.app.input.StickOrigin
 import yard.drone.app.physics.Battery
 import yard.drone.app.physics.HomePilot
 import yard.drone.app.physics.PadPilot
@@ -165,6 +169,13 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     var sidebarOpen by mutableStateOf(false)
         private set
 
+    /** What the pilot holds, and what its sticks and buttons do. */
+    val controller = ControllerDesk(prefs)
+
+    /** The page that sets the controller up and tests it. */
+    var controllerOpen by mutableStateOf(false)
+        private set
+
     /** What the house at the top left opens. */
     var homeMenu by mutableStateOf(false)
         private set
@@ -276,9 +287,9 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     val propSpeed: Float
         get() = if (simulator.motorsOn && simulator.crash == null) (simulator.state.rpm / physicsParams.get(ParamId.HOVER_RPM)).toFloat() else 0f
 
-    /** The settings, the big map and the house menu hold the flight still. */
+    /** The settings, the big map, the house menu and the controller page hold the flight still. */
     val paused: Boolean
-        get() = sidebarOpen || mapOpen || homeMenu
+        get() = sidebarOpen || mapOpen || homeMenu || controllerOpen
 
     /** The wind that blows now. A lesson brings its own. */
     val windNow: Wind
@@ -289,6 +300,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onLink(next: LinkPhase, axes: Axes, atMs: Long) {
         phase = next
+        if (next is LinkPhase.NoDevice) controller.meet(null)
         if (next is LinkPhase.Connected && atMs > 0L) {
             liveRemote = axes
             remoteAtMs = atMs
@@ -308,9 +320,10 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         capturedUntilMs += stalled
         nowMs = now
         val age = remoteAtMs?.let { now - it }
-        val choice = Controls.choose(if (remoteAtMs != null) liveRemote else null, age, touch)
+        val choice = Controls.choose(if (remoteAtMs != null) liveRemote else null, age, touch, controller.axes)
         pace = choice.pace
         shown = choice.axes
+        if (controllerOpen && choice.origin != StickOrigin.TOUCH) controller.watch(choice.axes)
         if (now >= capturedUntilMs) captured = null
         if (screen != Screen.FLIGHT || paused) return
         if (filming) filmSeconds += dtSeconds
@@ -770,6 +783,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     /** The app went out of sight, so a drone in the air has to wait. */
     fun onHidden() {
         onScreen = false
+        controller.rest()
         stopFilm()
         if (screen == Screen.FLIGHT && stage != Stage.PARKED && !paused) openSidebar()
     }
@@ -875,11 +889,91 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onRemoteFunction() {
-        if (screen == Screen.FLIGHT) toggleSidebar()
+        if (screen == Screen.FLIGHT && !controllerOpen) toggleSidebar()
     }
 
     fun onRemoteCameraMode() {
-        if (screen == Screen.FLIGHT) reset()
+        if (screen == Screen.FLIGHT && !controllerOpen) reset()
+    }
+
+    /** One of the remote's other buttons went down. The pilot picks what they do. */
+    fun onRemoteButton(code: Int) {
+        val job = controller.press(code)
+        controller.release(code)
+        if (!controllerOpen) act(job)
+    }
+
+    /** A gamepad came, or with null the last one went. */
+    fun onPad(next: Pad?) {
+        if (next != null) return controller.plug(next)
+        if (controller.pad == null) return
+        val flying = stage == Stage.FLYING && screen == Screen.FLIGHT
+        controller.unplug()
+        if (flying) say("The controller is gone. The sticks on the screen fly now.")
+    }
+
+    /** True when the flight takes the sticks. On the other screens Android moves the selection with them. */
+    fun onPadMove(values: Map<Int, Float>): Boolean {
+        controller.move(values)
+        return controllerOpen || (screen == Screen.FLIGHT && !paused)
+    }
+
+    /** True when Yard takes the press. The rest is Android's, which moves through the menus with it. */
+    fun onPadKey(code: Int, down: Boolean): Boolean {
+        if (!down) {
+            controller.release(code)
+            return false
+        }
+        val job = controller.press(code)
+        return controllerOpen || act(job)
+    }
+
+    /** The button that opened a menu closes it again. All others do nothing here while a menu is open. */
+    private fun act(job: PadJob?): Boolean {
+        if (screen != Screen.FLIGHT) return false
+        if (paused) {
+            when {
+                homeMenu && job == PadJob.MENU -> closeHomeMenu()
+                mapOpen && job == PadJob.MAP -> toggleMap()
+                sidebarOpen && job == PadJob.SETTINGS -> closeSidebar()
+                else -> return false
+            }
+            return true
+        }
+        if (job != null) perform(job)
+        return true
+    }
+
+    private fun perform(job: PadJob) {
+        when (job) {
+            PadJob.TAKE_OFF -> when {
+                summary != null -> reset()
+                stage == Stage.PARKED -> takeOff()
+                else -> toggleReturnHome()
+            }
+            PadJob.PHOTO -> pressShutter()
+            PadJob.CAPTURE -> selectCapture(if (capture == Capture.PHOTO) Capture.VIDEO else Capture.PHOTO)
+            PadJob.ZOOM -> nextZoom()
+            PadJob.SLOWER -> SpeedMode.entries.getOrNull(mode.ordinal - 1)?.let(::selectMode)
+            PadJob.FASTER -> SpeedMode.entries.getOrNull(mode.ordinal + 1)?.let(::selectMode)
+            // These two count for as long as they are held. See PadSetup.read.
+            PadJob.TILT_UP, PadJob.TILT_DOWN -> Unit
+            PadJob.VIEW -> selectView(if (viewFrom == ViewFrom.CAMERA) ViewFrom.BEHIND else ViewFrom.CAMERA)
+            PadJob.MAP -> toggleMap()
+            PadJob.MENU -> openHomeMenu()
+            PadJob.SETTINGS -> openSidebar()
+            PadJob.START_AGAIN -> reset()
+        }
+    }
+
+    fun openController() {
+        controller.clearTest()
+        controllerOpen = true
+    }
+
+    fun closeController() {
+        controller.stopLearning()
+        controllerOpen = false
     }
 
     /** With the remote flying, the screen can still stop a return, because a low battery may have started it. */
@@ -974,7 +1068,11 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** On-screen knobs follow the hand. Sideways is reversed for the aircraft only. */
-    fun sticksOnScreen(): Axes = if (remoteDriving) liveRemote else touch
+    fun sticksOnScreen(): Axes = when {
+        remoteDriving -> liveRemote
+        controller.axes != Axes.center() -> controller.axes
+        else -> touch
+    }
 
     init {
         loadPhysics()

@@ -4,7 +4,8 @@ package yard.drone.app.usb
 object ConnectPlan {
     const val PREFERRED_VENDOR = 0x2CA3
 
-    data class Device(val vendorId: Int, val productId: Int, val key: String)
+    /** Without a [serial] channel it is something else, such as a gamepad, which Android reads by itself. */
+    data class Device(val vendorId: Int, val productId: Int, val key: String, val serial: Boolean = true)
 
     sealed interface Choice {
         data object None : Choice
@@ -13,8 +14,7 @@ object ConnectPlan {
     }
 
     fun decide(devices: List<Device>, permitted: Set<String>): Choice {
-        if (devices.isEmpty()) return Choice.None
-        val device = devices.firstOrNull { it.vendorId == PREFERRED_VENDOR } ?: devices.first()
+        val device = devices.firstOrNull { it.vendorId == PREFERRED_VENDOR } ?: devices.firstOrNull { it.serial } ?: return Choice.None
         return if (device.key in permitted) Choice.Ready(device) else Choice.Ask(device)
     }
 

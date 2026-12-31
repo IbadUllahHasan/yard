@@ -111,3 +111,15 @@ They could move the camera along a perfect line. Going through the sticks keeps 
 ## Trees sway but their obstacles do not
 
 In the strongest wind a treetop moves by up to about 20 cm, about the drone's own radius.
+
+## A gamepad does not lock the screen
+
+The DJI remote takes over from the screen, because it repeats its sticks all the time and has its own mode switch. A gamepad only speaks when something moves, and it may lie on the table. So its sticks fly while they are pushed, and every button on the screen keeps working.
+
+## Yard does not say "works" for what nobody has flown
+
+A gamepad from a known maker "should work". The word "tested" waits for a report from a person who has flown with it.
+
+## The remote's shutter is learned, not guessed
+
+The two button bytes of the DJI remote have bits that nobody has described. Yard treats any new bit as a button, and the pilot shows which is which by pressing it.

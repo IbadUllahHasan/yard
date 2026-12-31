@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -271,7 +272,7 @@ internal fun lessonIntro(mission: Mission): String =
 internal fun WhiteButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.focusRing(CircleShape),
         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Ink),
     ) { Text(label, fontWeight = FontWeight.Bold) }
 }

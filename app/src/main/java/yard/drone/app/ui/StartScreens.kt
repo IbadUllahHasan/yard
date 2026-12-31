@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -71,7 +73,9 @@ private const val TOUR_MS = 120_000L
 internal fun WelcomeScreen(model: YardViewModel, onChangelog: () -> Unit) {
     val known = model.pilot
     var name by rememberSaveable { mutableStateOf(known) }
-    var naming by rememberSaveable { mutableStateOf(known.isEmpty()) }
+    var naming by rememberSaveable { mutableStateOf(known.isEmpty() && model.controller.pad == null) }
+    // A gamepad would land in the box for the name, and the keyboard would cover the screen.
+    LaunchedEffect(model.controller.pad != null) { if (model.controller.pad != null && name.isEmpty()) naming = false }
     val focus = LocalFocusManager.current
     fun start(go: () -> Unit) {
         focus.clearFocus()
@@ -108,7 +112,7 @@ internal fun WelcomeScreen(model: YardViewModel, onChangelog: () -> Unit) {
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Welcome back, $known",
+                        if (known.isEmpty()) "Welcome, pilot" else "Welcome back, $known",
                         color = Color.White,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -116,17 +120,17 @@ internal fun WelcomeScreen(model: YardViewModel, onChangelog: () -> Unit) {
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Text(
-                        "Change",
+                        if (known.isEmpty()) "Add your name" else "Change",
                         color = Muted,
-                        modifier = Modifier.clickable { naming = true }.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.focusRing(RoundedCornerShape(8.dp)).clickable { naming = true }.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
             }
             if (model.knowsPilot) {
-                WhiteButton("Start", { start(model::openChoice) }, Modifier.fillMaxWidth())
+                WhiteButton("Start", { start(model::openChoice) }, Modifier.fillMaxWidth().firstForPad(model))
             } else {
                 Text("Have you flown a drone before?", color = Color.White, fontWeight = FontWeight.SemiBold)
-                WhiteButton("New to this? Learn to fly", { start { model.meetPilot(isNew = true) } }, Modifier.fillMaxWidth())
+                WhiteButton("New to this? Learn to fly", { start { model.meetPilot(isNew = true) } }, Modifier.fillMaxWidth().firstForPad(model))
                 WhiteButton("I already fly", { start { model.meetPilot(isNew = false) } }, Modifier.fillMaxWidth())
             }
         }
@@ -135,6 +139,8 @@ internal fun WelcomeScreen(model: YardViewModel, onChangelog: () -> Unit) {
             color = Color.White.copy(alpha = 0.7f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
+                // A gamepad would end up here on its way to Start.
+                .focusProperties { canFocus = false }
                 .clickable(onClickLabel = "What changed", onClick = onChangelog)
                 .padding(16.dp),
         )
@@ -207,17 +213,23 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
                 Modifier.background(Panel, RoundedCornerShape(12.dp)).padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Remote", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Controller", color = Color.White, fontWeight = FontWeight.SemiBold)
                 Text(
-                    remoteLine(model.phase, model.pace),
+                    model.controller.pad?.let { "${it.name} is ready." } ?: remoteLine(model.phase, model.pace),
                     color = Color.White,
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
-                ConnectButton(model.phase, onConnect, onAskDisconnect, Modifier)
+                if (model.controller.pad == null) ConnectButton(model.phase, onConnect, onAskDisconnect, Modifier)
+                Text(
+                    "Set up and test",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.focusRing(RoundedCornerShape(8.dp)).clickable(onClick = model::openController).padding(horizontal = 12.dp, vertical = 6.dp),
+                )
             }
-            WhiteButton("Fly", model::openFlight, Modifier.fillMaxWidth())
+            WhiteButton("Fly", model::openFlight, Modifier.fillMaxWidth().firstForPad(model))
         }
     }
 }
@@ -253,6 +265,7 @@ private fun MissionRow(model: YardViewModel, mission: Mission, total: Int, modif
     val ink = if (selected) Ink else if (open) Color.White else Muted
     Row(
         modifier
+            .focusRing(RoundedCornerShape(8.dp))
             .background(if (selected) Color.White else Color(0xFF2A2A2E), RoundedCornerShape(8.dp))
             .clickable(enabled = open) { model.selectMission(mission) }
             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -290,6 +303,7 @@ private fun MapCard(map: FlightMap, selected: Boolean, modifier: Modifier, onCli
     val shape = RoundedCornerShape(10.dp)
     Column(
         modifier
+            .focusRing(shape)
             .background(Panel, shape)
             .border(2.dp, if (selected) Color.White else Color.Transparent, shape)
             .clickable(onClick = onClick)
