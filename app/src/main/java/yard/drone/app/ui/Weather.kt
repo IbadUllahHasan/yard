@@ -32,7 +32,12 @@ internal class Air(
     val hazeMost: Float,
     val hazeFrom: Float,
     val rain: Boolean,
+    /** Toward the moon, where there is one to see. */
+    val moon: FloatArray? = null,
 ) {
+    /** Toward the brightest spot of the sky. */
+    val bright: FloatArray get() = moon ?: sun
+
     val isDark: Boolean get() = lamps > 0.4f
 }
 
@@ -102,6 +107,7 @@ internal fun airOf(light: Daylight, weather: Weather): Air {
         },
         hazeFrom = if (weather == Weather.FOG) 6f else 60f,
         rain = weather == Weather.RAIN,
+        moon = MOON.takeIf { light == Daylight.NIGHT && weather == Weather.CLEAR },
     )
 }
 

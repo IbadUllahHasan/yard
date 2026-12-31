@@ -22,11 +22,11 @@ internal object Sky {
         return box(size) { x, y, z, out -> above(light, toSun, x, y, z, out) }
     }
 
-    /** Which way the sun is, and which way it is along the ground. */
+    /** Which way the sun or the moon is, and which way it is along the ground. */
     private class AroundSun(light: Air) {
-        val x = light.sun[0]
-        val y = light.sun[1]
-        val z = light.sun[2]
+        val x = light.bright[0]
+        val y = light.bright[1]
+        val z = light.bright[2]
         private val flat = sqrt(x * x + z * z).coerceAtLeast(1e-4f)
         val alongX = x / flat
         val alongZ = z / flat
@@ -41,11 +41,13 @@ internal object Sky {
         val at = (x * sun.x + y * sun.y + z * sun.z).coerceIn(0f, 1f)
         val wide = at * at * at * at * at * at
         val narrow = if (at < 0.8f) 0f else at.pow(60f)
-        val cover = clouds(x, y, z, light.overcast)
-        val star = if (light.stars) star(x, y, z) * (1f - cover) else 0f
+        // The moon outshines what is close to it: few clouds, no stars, and a ring of light around where its disc goes.
+        val moonlit = if (light.moon == null || at < 0.9f) 0f else at.pow(320f) * smooth(0.99925f, 0.9986f, at)
+        val cover = clouds(x, y, z, light.overcast) * (1f - 0.75f * smooth(0.95f, 0.995f, at) * if (light.moon == null) 0f else 1f)
+        val star = if (light.stars) star(x, y, z) * (1f - cover) * (1f - smooth(0.99f, 0.995f, at)) else 0f
         for (i in 0..2) {
             val horizon = light.farHorizon[i] + (light.horizon[i] - light.farHorizon[i]) * near
-            val shine = light.glow[i] * (0.55f * wide + 0.9f * narrow)
+            val shine = light.glow[i] * (0.55f * wide + 0.9f * narrow + 1.6f * moonlit)
             val air = horizon + (light.zenith[i] - horizon) * up + shine
             // Thin cloud lets the sun through, thick cloud is darker underneath.
             val cloud = light.farCloud[i] + (light.cloud[i] - light.farCloud[i]) * near - 0.10f * cover * (1f - light.sun[1]) + shine * 0.7f

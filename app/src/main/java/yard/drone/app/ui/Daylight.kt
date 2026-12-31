@@ -61,9 +61,12 @@ internal enum class Daylight(
         lamps = 0.34f, bloom = 0.14f,
     ),
 
-    /** The "sun" of this one is the moon. It is brighter than a real one, or nobody would find the pad. */
+    /**
+     * The "sun" of this one is the light of the moon. It is brighter than a real one, or nobody would find the pad.
+     * The moon itself hangs lower than its light comes from, because the camera never looks up. See [Air.moon].
+     */
     NIGHT(
-        "Night", sunFrom = 150f, sunUp = 46f,
+        "Night", sunFrom = MOON_FROM, sunUp = 40f,
         sunColor = floatArrayOf(0.60f, 0.74f, 1f), sunLux = 6_500f, skyLux = 30_000f,
         ambient = floatArrayOf(
             0.115f, 0.14f, 0.21f,
@@ -79,9 +82,18 @@ internal enum class Daylight(
     );
 
     /** Toward the sun, in the scene's axes: x east, y up, z south. */
-    val sun: FloatArray = run {
-        val from = Math.toRadians(sunFrom.toDouble())
-        val up = Math.toRadians(sunUp.toDouble())
-        floatArrayOf((sin(from) * cos(up)).toFloat(), sin(up).toFloat(), (-cos(from) * cos(up)).toFloat())
-    }
+    val sun: FloatArray = toward(sunFrom, sunUp)
+}
+
+/** Out over the sea on the coast, and to the right of where the drone looks when it takes off. */
+private const val MOON_FROM = 24f
+private const val MOON_UP = 9.5f
+
+/** Toward the moon, as [Daylight.sun]. */
+internal val MOON: FloatArray = toward(MOON_FROM, MOON_UP)
+
+private fun toward(fromDeg: Float, upDeg: Float): FloatArray {
+    val from = Math.toRadians(fromDeg.toDouble())
+    val up = Math.toRadians(upDeg.toDouble())
+    return floatArrayOf((sin(from) * cos(up)).toFloat(), sin(up).toFloat(), (-cos(from) * cos(up)).toFloat())
 }

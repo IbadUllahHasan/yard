@@ -138,6 +138,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     /** The pools of light under the street lights. */
     private var lamps: List<Placed> = emptyList()
     private var shower: Placed? = null
+    private var moon: Placed? = null
     private var spin = 0f
     private var asked = Sharpness(1f, liveShadows = true, Effects.SOME)
 
@@ -189,7 +190,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         small.generateMipmaps(engine)
         skyTexture = texture
         skyMirror = small
-        val box = Skybox.Builder().environment(texture).showSun(true).intensity(light.skyLux).build(engine)
+        val box = Skybox.Builder().environment(texture).showSun(light.moon == null).intensity(light.skyLux).build(engine)
         skybox = box
         skyPicture = picture
         val oldPlain = plainSky
@@ -214,13 +215,15 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         water.defaultInstance.apply {
             setParameter("sky", small, skySampler)
             setParameter("skyGain", light.skyLux * EXPOSURE)
-            setParameter("sun", light.sun[0], light.sun[1], light.sun[2], GLITTER)
+            setParameter("sun", light.bright[0], light.bright[1], light.bright[2], GLITTER)
             setParameter("sunColor", light.sunColor[0], light.sunColor[1], light.sunColor[2])
         }
         land.defaultInstance.setParameter("lamps", light.lamps)
         land.defaultInstance.setParameter("wet", if (light.rain) 1f else 0f)
         colorRain()
         if (light.rain) scene.addEntity(drops().entity) else shower?.let { scene.removeEntity(it.entity) }
+        moon?.let(::remove)
+        moon = light.moon?.let { place(meshOf(moonFaces(it), castsShadow = false), glow, LAND_LAYER, isFar = true) }?.also(::add)
         if (!light.isDark) for (pool in lamps) scene.removeEntity(pool.entity)
         markGoal(goalNow)
         surroundings?.destroy()
@@ -427,7 +430,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             upload(colors, SKY_SIZE, picture)
             // The finishing pass would make the sky a little darker, so that the haze and the sky meet.
             val gain = onScreen(air.horizon, air.skyLux * EXPOSURE).sum() / air.horizon.sum()
-            (Skybox.Builder().environment(colors).showSun(true).intensity(gain / EXPOSURE).build(engine) to colors).also { plainSky = it }
+            (Skybox.Builder().environment(colors).showSun(air.moon == null).intensity(gain / EXPOSURE).build(engine) to colors).also { plainSky = it }
         }
         scene.skybox = box
     }
@@ -552,6 +555,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         crowd.show(if (placed.isEmpty()) emptyList() else shot.life)
         beams.show(if (air.isDark && placed.isNotEmpty()) shot.life.filter { it.shines } else emptyList())
         if (air.rain) letItRain(at.eye, shot, seconds)
+        moon?.let { move(it, at.eye) }
         camera.lookAt(
             at.eye[0], at.eye[1], at.eye[2],
             at.eye[0] + at.ahead[0], at.eye[1] + at.ahead[1], at.eye[2] + at.ahead[2],
@@ -680,6 +684,8 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         lamps = emptyList()
         shower?.let(::remove)
         shower = null
+        moon?.let(::remove)
+        moon = null
         body?.let(::remove)
         body = null
         props.forEach(::remove)
@@ -721,7 +727,14 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         return vertices to indices
     }
 
-    private fun place(part: MeshPart, material: Material, layer: Int): Placed {
+    private fun move(part: Placed, to: DoubleArray) {
+        val matrix = FloatArray(16) { if (it % 5 == 0) 1f else 0f }
+        for (axis in 0..2) matrix[12 + axis] = to[axis].toFloat()
+        engine.transformManager.setTransform(engine.transformManager.getInstance(part.entity), matrix)
+    }
+
+    /** What [isFar] is not dimmed by the haze. */
+    private fun place(part: MeshPart, material: Material, layer: Int, isFar: Boolean = false): Placed {
         val (vertices, indices) = buffersOf(part)
         val entity = EntityManager.get().create()
         RenderableManager.Builder(1)
@@ -730,7 +743,8 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             .boundingBox(Box(part.center, part.half))
             .layerMask(0xFF, layer)
             .castShadows(part.castsShadow)
-            .receiveShadows(layer != LIGHT_LAYER)
+            .receiveShadows(layer != LIGHT_LAYER && !isFar)
+            .fog(!isFar)
             .build(engine, entity)
         engine.transformManager.create(entity)
         return Placed(

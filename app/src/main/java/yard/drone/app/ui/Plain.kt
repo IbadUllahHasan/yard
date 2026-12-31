@@ -36,21 +36,22 @@ internal class Plain(private val engine: Engine, load: (String) -> Material) {
         val far = onScreen(air.farHorizon, air.skyLux * exposure)
         val zenith = onScreen(air.zenith, air.skyLux * exposure)
         // A dull surface throws light to all sides, so each gets only a part of it.
-        val sun = FloatArray(3) { air.sunColor[it] * air.sunLux * exposure / Math.PI.toFloat() }
+        val sunlight = FloatArray(3) { air.sunColor[it] * air.sunLux * exposure / Math.PI.toFloat() }
         for (one in listOf(land, water)) {
-            one.setParameter("sun", air.sun[0], air.sun[1], air.sun[2])
+            val sun = if (one === water) air.bright else air.sun
+            one.setParameter("sun", sun[0], sun[1], sun[2])
             one.setParameter("hazeNear", near[0], near[1], near[2])
             one.setParameter("hazeFar", far[0], far[1], far[2])
         }
         land.setParameter("lamps", air.lamps)
         land.setParameter("wet", if (air.rain) 1f else 0f)
-        land.setParameter("sunLight", sun[0], sun[1], sun[2])
+        land.setParameter("sunLight", sunlight[0], sunlight[1], sunlight[2])
         land.setParameter("ambient", FloatElement.FLOAT3, air.ambient, 0, 4)
         water.setParameter("zenith", zenith[0], zenith[1], zenith[2])
         // Looking down into it, water is as bright as the light that falls in.
-        val lit = FloatArray(3) { ((air.ambient[it] + air.ambient[3 + it] + sun[it] * air.sun[1])).pow(1f / 2.2f) }
+        val lit = FloatArray(3) { ((air.ambient[it] + air.ambient[3 + it] + sunlight[it] * air.sun[1])).pow(1f / 2.2f) }
         water.setParameter("lit", lit[0], lit[1], lit[2])
-        val glitter = FloatArray(3) { min(sun[it] * 2.4f, 1f) * air.sunColor[it].pow(0.4f) }
+        val glitter = FloatArray(3) { min(sunlight[it] * if (air.moon == null) 2.4f else 12f, 1f) * air.sunColor[it].pow(0.4f) }
         water.setParameter("glitter", glitter[0], glitter[1], glitter[2])
     }
 
