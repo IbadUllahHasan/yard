@@ -8,13 +8,19 @@ The picture stays on the existing camera: y is up, and the ground is x/z. Flight
 
 `RcLink` is the only type that talks to the USB manager. While Yard is on the screen it looks once a second, and `AutoConnect` decides whether to ask, open or rest. It lets go of the remote when Yard goes out of sight, so another app can have it. `PortProbe` asks every serial channel for the sticks. Each channel gets a connection of its own, because closing a channel closes its connection.
 
+`ButtonWatch` turns the remote's button word into presses and releases, and `RemoteKeys` tells a press from a hold and one press of Fn from two. What a press then does is a `PadJob`, as on a gamepad, and `ControllerDesk` keeps the choice.
+
+`RemoteGuide` is the lesson about the remote. It holds no pictures and no clock of its own, so a test can fly through it. `RemotePicture` draws the remote, and `RemoteGuideScreen` leaves a hole where the phone's glass is. The 3D picture under it is drawn into just that rectangle. Its little flight, `GuideFlight`, is not the simulator, so it cannot crash.
+
+The view model says what the pilot should feel as a `Buzz`, and `Vibration` plays it as well as the phone's motor can.
+
 `PadReader` is the only type that listens to Android's gamepad events. It hands a `Pad` with its axes, the axis values and the presses to the view model. `ControllerDesk` keeps the `PadSetup` for each model of pad, turns axis values into the same `Axes` the remote gives, and learns new buttons and sticks. In `Controls.choose` the remote comes first, then a gamepad with a stick pushed, then the screen. Presses that the flight does not take go on to Android, which moves through the menus with them. `ConnectPlan` leaves USB devices without a serial channel alone, so a gamepad on a cable stays with Android.
 
 ## Picture
 
 `ScenePainter` draws the flight picture with [Filament](https://github.com/google/filament), and `FlightScene` puts it on a `SurfaceView` that lies under the Compose readouts. The surface keeps its size when the settings open, and only the viewport on it narrows. The home arrow and the crosshair are still drawn by Compose, with `cameraPoint`. A test holds `cameraPoint` and the 3D camera to the same view.
 
-A map is a `BuiltWorld`: flat pieces from `WorldBuilder`, obstacles, and minimap marks. `meshParts` cuts the pieces into 100 m stretches, and longer ones far out, so that whatever is outside the picture is skipped. Cars, lamps, balconies and the like go into `small` and are only drawn from about 200 m. Water uses `materials/water.mat`, and everything else `materials/world.mat`. A `Finish` can name a `Pattern`, such as bricks or a window with a room behind it, which the material draws from the position alone. Nothing is loaded from picture or model files: the sky with its clouds comes from `Sky`, and maps and sky are worked out off the main thread.
+A map is a `BuiltWorld`: flat pieces from `WorldBuilder`, and obstacles. `MapPicture` looks at the same pieces from straight above and paints the small map, the big one's cards and the shared score from them, so a map never differs from its picture. `meshParts` cuts the pieces into 100 m stretches, and longer ones far out, so that whatever is outside the picture is skipped. Cars, lamps, balconies and the like go into `small` and are only drawn from about 200 m. Water uses `materials/water.mat`, and everything else `materials/world.mat`. A `Finish` can name a `Pattern`, such as bricks or a window with a room behind it, which the material draws from the position alone. Nothing is loaded from picture or model files: the sky with its clouds comes from `Sky`, and maps and sky are worked out off the main thread.
 
 The scene is right-handed, so its z is the map's z the other way around. `cameraAxes` and `meshParts` are the only places that turn it.
 

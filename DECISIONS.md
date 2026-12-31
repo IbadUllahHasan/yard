@@ -136,9 +136,21 @@ The DJI remote takes over from the screen, because it repeats its sticks all the
 
 A gamepad from a known maker "should work". The word "tested" waits for a report from a person who has flown with it.
 
-## The remote's shutter is learned, not guessed
+## The remote's shutter is guessed, and the lesson checks it
 
-The two button bytes of the DJI remote have bits that nobody has described. Yard treats any new bit as a button, and the pilot shows which is which by pressing it.
+The two button bytes of the DJI remote have bits that no maker has described. Others report the shutter on two of them, and Yard starts with that. If another bit answers when the lesson asks for the shutter, that button becomes the shutter. All other new bits count as buttons that the pilot can give a job.
+
+## The remote's return button stops first
+
+On the real drone a short press brakes, and only holding it flies home. Yard does the same, and that is why the button cannot get another job for being held.
+
+## Landing asks for a hold
+
+One wrong tap must not end a flight, so both ways down fill a ring for most of a second. A question in the middle of the picture would cover what the pilot has to see.
+
+## The moon is where the camera can see it
+
+A real full moon stands high at midnight, but the drone's camera never looks above the horizon. So this one hangs low, and is twelve times as wide as the real one.
 
 ## Traffic runs on rails
 

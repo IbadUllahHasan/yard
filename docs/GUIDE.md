@@ -36,6 +36,8 @@ Connect the gamepad in your phone's Bluetooth settings, or with a cable. Yard fi
 | Left bumper | L1 | Switch between photo and video |
 | Right bumper | R1 | Take a photo, or start and stop a video |
 | Cross left and right | Cross left and right | Slower and faster flight mode |
+| Cross up | Cross up | Point the camera straight ahead, or straight down |
+| Cross down | Cross down | Land here, or stop landing |
 | Menu | Options | Pause and menu |
 | View | Create | Settings |
 
@@ -50,10 +52,12 @@ In the menus, move with the cross and pick with A. The sticks on the screen work
 - **Left stick:** climb, descend and turn. **Right stick:** forward, back and sideways. Let go of both to hover.
 - **Slider on the right edge:** tilts the camera.
 - **Cine, Normal, Sport:** slow, medium and fast.
-- **Return home:** climbs over anything in the way, flies back to the pad and lands.
-- **Small map:** tap it to see the whole map from above, or the part with the gates and targets in a challenge. Tap again to fly on. The flight waits meanwhile.
+- **Take off and Land:** one button at the top left. In the air, tap it and hold one of the two for a moment. **Land here** goes straight down, and the right stick still moves the spot. **Return home** climbs over anything in the way, flies back to the pad and lands. The same button stops either of them. So does pushing the left stick up while the drone lands.
+- **Small map:** shows what is around the drone, with north up. The higher you fly, the more it shows. Tap it to see the whole map from above, or the part with the gates and targets in a challenge. Tap again to fly on. The flight waits meanwhile.
 - **House button:** pauses the flight. Keep flying, start again, change the map or go to the main menu.
 - **Menu button:** pauses the flight and opens the settings. Tap beside them to close them.
+
+**Vibration** in the menu switches off what you feel when you crash, land, press a button, or run low on battery.
 
 **Light** in the menu switches between day, sunset and night, and **Weather** between clear, rain and fog. **Graphics** is on Auto, which finds the best picture that your phone can keep smooth, and remembers it. A slow phone gets a lighter picture that stays sharp. High starts with everything on and only eases off when your phone struggles. Battery saves power with a simpler picture. **Test this phone's speed** flies by itself for a minute and shows how fast your phone is.
 
