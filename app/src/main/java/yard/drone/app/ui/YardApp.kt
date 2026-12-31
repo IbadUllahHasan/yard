@@ -632,7 +632,7 @@ internal fun statusWord(phase: LinkPhase, pace: Pace): String = when (phase) {
         Pace.SLOW -> "Slow"
         Pace.SILENT -> "Silent. On-screen sticks are flying."
     }
-    LinkPhase.NoDevice -> "No controller. Plug in the bottom port, then tap Connect."
+    LinkPhase.NoDevice -> "No controller. Plug your phone into the remote's bottom port."
     LinkPhase.NeedsPermission -> "Allow USB access, then the sticks can be read."
     LinkPhase.Probing -> "Looking for the sticks."
     LinkPhase.Waiting -> "Waiting for the first stick message."

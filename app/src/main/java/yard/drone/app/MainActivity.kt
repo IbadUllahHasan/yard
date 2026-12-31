@@ -22,7 +22,6 @@ import yard.drone.app.sim.SpeedMode
 import yard.drone.app.ui.ScreenStay
 import yard.drone.app.ui.YardApp
 import yard.drone.app.ui.YardViewModel
-import yard.drone.app.usb.LaunchConnect
 import yard.drone.app.usb.LinkPhase
 import yard.drone.app.usb.RcLink
 
@@ -31,11 +30,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var link: RcLink
     private lateinit var pads: PadReader
     private val handler = Handler(Looper.getMainLooper())
-    private val launchConnect = LaunchConnect()
     private val stay = ScreenStay.Hold()
-    private val connectOnce = Runnable {
-        if (!isDestroyed && launchConnect.ready(LaunchConnect.DELAY_MS)) link.connect()
-    }
     private val clearKeepScreen = Runnable { clearKeepScreenIfIdle() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +50,7 @@ class MainActivity : ComponentActivity() {
             ::onRemoteCameraMode,
             onRemote = { model.controller.meet(it) },
             onButton = ::onRemoteButton,
+            onCable = { model.controller.cable = it },
         )
         link.start()
         pads = PadReader(this, model::onPad, ::onPadMove, model::onPadKey, ::onPadSide)
@@ -63,15 +59,9 @@ class MainActivity : ComponentActivity() {
             YardApp(
                 model = model,
                 onConnect = { link.connect() },
-                onDisconnect = {
-                    link.stop()
-                    window.decorView.post {
-                        onLink(LinkPhase.NoDevice, Axes.center(), 0L)
-                    }
-                },
+                onDisconnect = { link.disconnect() },
             )
         }
-        handler.postDelayed(connectOnce, LaunchConnect.DELAY_MS)
         if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
             link.connect()
         }
@@ -100,15 +90,16 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         model.onVisible()
+        link.show()
     }
 
     override fun onStop() {
         model.onHidden()
+        link.hide()
         super.onStop()
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(connectOnce)
         handler.removeCallbacks(clearKeepScreen)
         if (::link.isInitialized) link.destroy()
         if (::pads.isInitialized) pads.stop()

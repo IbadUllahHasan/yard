@@ -4,6 +4,7 @@ import yard.drone.app.protocol.StickFrame
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,7 +30,7 @@ class LinkTest {
     @Test
     fun probeKeepsTheChannelThatReturnsACenterStickFrame() {
         val frame = StickFrame.reply(1024, 1024, 1024, 1024, 1024)
-        val silent = ScriptedPort(List(8) { byteArrayOf() })
+        val silent = ScriptedPort(emptyList())
         val live = ScriptedPort(listOf(frame.copyOfRange(0, 12), frame.copyOfRange(12, frame.size)))
         val hit = PortProbe.choose(listOf(silent, live))
         assertNotNull(hit)
@@ -39,14 +40,43 @@ class LinkTest {
         assertFalse(live.closed)
         assertTrue(live.written.isNotEmpty())
     }
+
+    @Test
+    fun aRemoteThatMissesTheFirstQuestionsIsAskedAgain() {
+        val frame = StickFrame.reply(1024, 1024, 1024, 1024, 1024)
+        val late = ScriptedPort(List(20) { byteArrayOf() } + listOf(frame))
+        assertNotNull(PortProbe.choose(listOf(late)))
+        assertTrue(late.written.size > 5)
+    }
+
+    /** Closing a channel used to close the connection that the next one was given. */
+    @Test
+    fun aChannelThatFailsDoesNotTakeTheNextOneWithIt() {
+        val frame = StickFrame.reply(1024, 1024, 1024, 1024, 1024)
+        val broken = ScriptedPort(emptyList(), trouble = "Could not claim control interface")
+        val logs = mutableListOf<ChannelLog>()
+        assertNotNull(PortProbe.choose(listOf(broken, ScriptedPort(listOf(frame))), logs = logs))
+        assertEquals("channel 1: Could not claim control interface, 0 bytes, no messages", logs[0].line())
+        assertEquals("channel 2: 38 bytes, 06/01 of 38 x1", logs[1].line())
+    }
+
+    @Test
+    fun theSearchEndsWhenNobodyWantsItAnyMore() {
+        val port = ScriptedPort(emptyList())
+        assertNull(PortProbe.choose(listOf(port, ScriptedPort(emptyList())), wanted = { false }))
+        assertTrue(port.written.isEmpty())
+        assertTrue(port.closed)
+    }
 }
 
-private class ScriptedPort(private val chunks: List<ByteArray>) : BytePort {
+private class ScriptedPort(private val chunks: List<ByteArray>, private val trouble: String? = null) : BytePort {
     val written = mutableListOf<ByteArray>()
     var closed = false
     private var index = 0
 
-    override fun open() = Unit
+    override fun open() {
+        trouble?.let { throw java.io.IOException(it) }
+    }
 
     override fun write(bytes: ByteArray) {
         written += bytes.copyOf()
