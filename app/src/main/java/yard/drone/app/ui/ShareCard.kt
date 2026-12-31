@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextMeasurer
@@ -46,11 +45,11 @@ private const val EDGE = 72f
 private const val HOME_PAGE = "github.com/IbadUllahHasan/yard"
 
 /** Today's map from above, with the way through the gates on it. */
-internal fun DrawScope.drawCourse(daily: Daily) {
+internal fun DrawScope.drawCourse(daily: Daily, picture: MapPicture?) {
     val stops = listOf(Offset.Zero) + daily.course.stops.map { Offset(it.x, it.z) }
     // The pad stays in the middle, and all gates fit.
     val half = stops.maxOf { max(abs(it.x), abs(it.y)) } + 14f
-    clipRect { drawMiniMap(OnThePad, builtWorld(daily.map), halfMeters = half) }
+    drawMap(daily.map, picture, MapWindow(0f, 0f, size.width, size.height, half))
     val scale = size.minDimension / (2f * half)
     fun at(spot: Offset) = Offset(size.width / 2f + spot.x * scale, size.height / 2f - spot.y * scale)
     val line = Path().apply {
@@ -69,7 +68,7 @@ internal fun DrawScope.drawCourse(daily: Daily) {
 }
 
 /** The picture that a pilot shares: a square, since every app shows those whole. */
-internal fun DrawScope.drawScoreCard(result: DailyResult, words: TextMeasurer) {
+internal fun DrawScope.drawScoreCard(result: DailyResult, picture: MapPicture, words: TextMeasurer) {
     drawRect(Color(0xFF10161B))
     drawRect(GoalOrange, size = Size(size.width, 14f))
     fun write(text: String, x: Float, y: Float, points: Int, color: Color = Color.White, weight: FontWeight = FontWeight.Bold, fromRight: Boolean = false) {
@@ -82,7 +81,7 @@ internal fun DrawScope.drawScoreCard(result: DailyResult, words: TextMeasurer) {
     write(result.day.title, size.width - EDGE, 100f, 30, quiet, FontWeight.Medium, fromRight = true)
 
     translate(EDGE, 180f) {
-        CanvasDrawScope().draw(this@drawScoreCard, layoutDirection, drawContext.canvas, Size(MAP, MAP)) { drawCourse(result.day) }
+        CanvasDrawScope().draw(this@drawScoreCard, layoutDirection, drawContext.canvas, Size(MAP, MAP)) { drawCourse(result.day, picture) }
     }
 
     val left = EDGE + MAP + 48f
@@ -106,7 +105,7 @@ private fun scoreCard(context: Context, result: DailyResult): Bitmap {
     // One point is one pixel, whatever the phone's own text size.
     val density = Density(1f, 1f)
     val words = TextMeasurer(createFontFamilyResolver(context), density, LayoutDirection.Ltr)
-    CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(picture), Size(CARD.toFloat(), CARD.toFloat())) { drawScoreCard(result, words) }
+    CanvasDrawScope().draw(density, LayoutDirection.Ltr, Canvas(picture), Size(CARD.toFloat(), CARD.toFloat())) { drawScoreCard(result, mapPicture(result.day.map), words) }
     return picture.asAndroidBitmap()
 }
 

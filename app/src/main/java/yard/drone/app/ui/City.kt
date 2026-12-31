@@ -50,8 +50,6 @@ private class City : OuterCity(88) {
             obstacles = b.obstacles,
             note = "A kilometer of streets, towers and a river with bridges. Flat roofs are safe to land on.",
             chartFill = Color(0xFF9A9C98),
-            chartSky = Color(0xFFC5D0D8),
-            marks = marks + padMarks(),
             terrain = CityLand,
             water = b.water,
             waterLevel = RIVER_LEVEL,
@@ -67,8 +65,6 @@ private class City : OuterCity(88) {
         b.addSlab(b.ground, -INNER_EDGE - WALK, -INNER_EDGE - WALK, INNER_EDGE + WALK, INNER_EDGE + WALK, LAWN_Y, Color(0xFFA3A199), Finish.ASPHALT)
         for (at in lines) {
             b.addSlab(b.ground, -INNER_EDGE - HALF_ROAD, at - HALF_ROAD, INNER_EDGE + HALF_ROAD, at + HALF_ROAD, ROAD_Y, ASPHALT, Finish.ASPHALT)
-            mark(-INNER_EDGE, at - HALF_ROAD, INNER_EDGE, at + HALF_ROAD, ASPHALT)
-            mark(at - HALF_ROAD, -INNER_EDGE, at + HALF_ROAD, INNER_EDGE, ASPHALT)
             for ((from, to) in lines.zipWithNext()) {
                 b.addSlab(b.ground, at - HALF_ROAD, from + HALF_ROAD, at + HALF_ROAD, to - HALF_ROAD, ROAD_Y, ASPHALT, Finish.ASPHALT)
                 dashes(from + 12f, to - 12f) { a, c ->
@@ -110,7 +106,6 @@ private class City : OuterCity(88) {
             val x0 = minOf(sx * 4f, sx * 30f)
             val z0 = minOf(sz * 4f, sz * 30f)
             b.addBox(b.ground, x0, 0f, z0, x0 + 26f, WALK_Y, z0 + 26f, Color(0xFF7C9E54), Finish.GRASS)
-            mark(x0, z0, x0 + 26f, z0 + 26f, Color(0xFF7C9E54))
             for ((x, z) in listOf(11f to 24f, 25f to 25f, 25f to 11f)) tree(sx * x, sz * z, 5.5f + random.nextFloat() * 2f, 2f + random.nextFloat() * 0.6f)
             bench(sx * 6.5f, sz * 12f, WALK_Y)
         }
@@ -118,7 +113,6 @@ private class City : OuterCity(88) {
         b.addPillar(ObstacleKind.BUILDING, 0f, 20f, 0f, 0.6f, 3.4f, 3.4f, PAVING)
         b.addDisc(b.solid, 0f, 0.63f, 20f, 3f, water, 14, Finish.GLOSS)
         b.addPillar(ObstacleKind.BUILDING, 0f, 20f, 0.6f, 2.2f, 0.35f, 0.25f, PAVING, sides = 8)
-        marks += ChartMark.Disc(0f, 20f, 3.4f, water)
     }
 
     /** [homes] are flats with balconies on the sides given: west, east, south, north. */
@@ -158,7 +152,6 @@ private class City : OuterCity(88) {
                 }
             }
         }
-        mark(x0, z0, x1, z1, tint(wall, 0.9f))
         return top
     }
 
@@ -351,7 +344,6 @@ private class City : OuterCity(88) {
                 b.addSolidBox(kind, x + cx, y - 4f, z + cz, x + cx + 0.7f, y - 0.35f, z + cz + 0.7f, tint(concrete, 0.9f))
             }
         }
-        mark(x - 24f, z - 20f, x + 6f, z + 10f, concrete)
         crane(x + 16f, z + 16f, 52f)
     }
 
@@ -386,6 +378,5 @@ private class City : OuterCity(88) {
         val hook = x - 26f
         b.addSolidBox(kind, hook, height - 18f, z - 0.03f, hook + 0.06f, height, z + 0.03f, Color(0xFF22262A))
         b.addSolidBox(kind, hook - 1.4f, height - 19.2f, z - 0.5f, hook + 1.4f, height - 18f, z + 0.5f, Color(0xFFB3352E), Finish.PAINT)
-        mark(arm0, z - 0.7f, arm1, z + 0.7f, yellow)
     }
 }

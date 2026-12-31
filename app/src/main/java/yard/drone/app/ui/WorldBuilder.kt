@@ -73,8 +73,6 @@ internal data class BuiltWorld(
     val obstacles: List<Obstacle>,
     val note: String,
     val chartFill: Color,
-    val chartSky: Color,
-    val marks: List<ChartMark>,
     val terrain: Terrain = FlatLand,
     /** The circle that the camera flies behind the start screens. */
     val tourRadius: Float = 80f,

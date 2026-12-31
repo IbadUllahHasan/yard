@@ -25,12 +25,7 @@ internal const val WALK_Y = 0.12f
 /** What more than one map has standing around. The same [seed] always gives the same map. */
 internal abstract class Scenery(seed: Int) {
     val b = WorldBuilder()
-    val marks = ArrayList<ChartMark>()
     val random = Random(seed)
-
-    fun mark(x0: Float, z0: Float, x1: Float, z1: Float, color: Color) {
-        marks += ChartMark.FillRect(x0, z0, x1 - x0, z1 - z0, color)
-    }
 
     fun dashes(from: Float, to: Float, add: (Float, Float) -> Unit) {
         var at = from
@@ -129,12 +124,10 @@ internal abstract class Scenery(seed: Int) {
     fun tree(x: Float, z: Float, h: Float, r: Float, y: Float = 0f) {
         val leaf = tint(LEAVES[random.nextInt(LEAVES.size)], 0.92f + random.nextFloat() * 0.16f)
         b.addTree(x, z, h, r, leaf, y)
-        marks += ChartMark.Disc(x, z, r, tint(leaf, 0.85f))
     }
 
     fun fir(x: Float, z: Float, h: Float, y: Float = 0f) {
         b.addFir(x, z, h, h * 0.24f, tint(FIR, 0.88f + random.nextFloat() * 0.3f), y)
-        marks += ChartMark.Disc(x, z, h * 0.2f, FIR)
     }
 
     fun bench(x: Float, z: Float, y: Float = 0f) {

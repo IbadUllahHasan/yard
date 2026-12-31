@@ -48,6 +48,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -127,9 +128,6 @@ private const val TEST_WIND = 4f
 
 /** The top readout sits in the space the status bar used to take. */
 internal val TopHudPadding = 4.dp
-
-/** Half the minimap's world window. Farther than this, a mark sits on the edge. */
-internal const val MINIMAP_HALF_METERS = 36f
 
 internal const val CableHint =
     "Bottom USB-C, data cable, phone as host. Leave the clamp cable unplugged."
@@ -440,7 +438,7 @@ private fun FlightHud(
             onTilt = model::tiltCamera,
             modifier = Modifier.align(Alignment.CenterEnd),
         )
-        Telemetry(craft, world, model.units, model.goal(), model::toggleMap, Modifier.align(Alignment.BottomStart))
+        Telemetry(craft, model.map, model.units, model.goal(), model::toggleMap, Modifier.align(Alignment.BottomStart))
         ChallengeReading(model, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
         // The open settings leave no room for these.
         if (model.summary == null && !model.sidebarOpen) {
@@ -551,15 +549,16 @@ private fun RoundAction(
 }
 
 @Composable
-private fun Telemetry(craft: AircraftState, world: BuiltWorld, units: Units, goal: Spot?, onMap: () -> Unit, modifier: Modifier) {
+private fun Telemetry(craft: AircraftState, map: FlightMap, units: Units, goal: Spot?, onMap: () -> Unit, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        val picture = rememberMapPicture(map)
         Canvas(
             Modifier
-                .size(62.dp)
-                .clickable(onClickLabel = "Open the whole map", onClick = onMap)
-                .background(world.chartFill, RoundedCornerShape(4.dp)),
+                .size(104.dp, 70.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClickLabel = "Open the whole map", onClick = onMap),
         ) {
-            drawMiniMap(craft, world, goal)
+            drawMiniMap(craft, map, picture, goal)
         }
         Column(Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -673,181 +672,6 @@ internal fun connectPressAsksBeforeDisconnect(phase: LinkPhase): Boolean = phase
 /** Less left inset on a wide landscape phone, so the picture keeps the margin. */
 internal fun leftHudPadding(screenWidthDp: Int): Dp =
     if (screenWidthDp >= WIDE_PHONE_WIDTH_DP) 2.dp else 12.dp
-
-internal data class MapGlyph(
-    val x: Float,
-    val y: Float,
-    val offMap: Boolean,
-    val outX: Float,
-    val outY: Float,
-)
-
-/**
- * The minimap's one projection, north up. Every mark and the aircraft go through it,
- * so a gap on the map is the same number of meters whatever is drawn there.
- */
-internal data class MinimapWindow(
-    val centerX: Float,
-    val centerZ: Float,
-    val sizePx: Float,
-    val marginPx: Float,
-    val halfMeters: Float = MINIMAP_HALF_METERS,
-) {
-    /** Pixels per meter. */
-    val scale: Float = (sizePx / 2f - marginPx).coerceAtLeast(1f) / halfMeters.coerceAtLeast(1f)
-
-    fun x(worldX: Float): Float = sizePx / 2f + (worldX - centerX) * scale
-
-    fun y(worldZ: Float): Float = sizePx / 2f - (worldZ - centerZ) * scale
-}
-
-internal data class MinimapLayout(
-    val window: MinimapWindow,
-    val aircraft: MapGlyph,
-    val pad: MapGlyph,
-    val yawDeg: Float,
-)
-
-/**
- * A mark past the window sits on the inner edge, and [MapGlyph.outX]/[MapGlyph.outY]
- * point toward where it really is.
- */
-internal fun minimapPoint(worldX: Float, worldZ: Float, window: MinimapWindow): MapGlyph {
-    val rawX = window.x(worldX)
-    val rawY = window.y(worldZ)
-    val minC = window.marginPx
-    val maxC = window.sizePx - window.marginPx
-    val vx = rawX - window.sizePx / 2f
-    val vy = rawY - window.sizePx / 2f
-    val len = hypot(vx, vy)
-    return MapGlyph(
-        x = rawX.coerceIn(minC, maxC),
-        y = rawY.coerceIn(minC, maxC),
-        offMap = rawX < minC || rawX > maxC || rawY < minC || rawY > maxC,
-        outX = if (len < 1f) 0f else vx / len,
-        outY = if (len < 1f) 0f else vy / len,
-    )
-}
-
-/** The aircraft's arrow around its own mark. The tip leads, clockwise from north as yaw grows. */
-internal data class HeadingArrow(val tip: Offset, val left: Offset, val right: Offset)
-
-internal fun headingArrow(x: Float, y: Float, yawDeg: Float): HeadingArrow {
-    val yaw = yawDeg * (PI.toFloat() / 180f)
-    val s = sin(yaw)
-    val c = cos(yaw)
-    fun at(forward: Float, side: Float) = Offset(x + s * forward + c * side, y - c * forward + s * side)
-    return HeadingArrow(tip = at(5f, 0f), left = at(-4f, -3.5f), right = at(-4f, 3.5f))
-}
-
-internal data class MapOrigin(val x: Float, val y: Float)
-
-/** The square window sits in the middle when the minimap canvas is not square. */
-internal fun minimapOrigin(width: Float, height: Float): MapOrigin {
-    val side = min(width, height)
-    return MapOrigin((width - side) / 2f, (height - side) / 2f)
-}
-
-/**
- * A short arrow on the minimap edge. The tip points along [outX]/[outY],
- * toward where a clamped mark really is, and every vertex stays inside the canvas.
- */
-internal data class MapEdgeArrow(
-    val tipX: Float,
-    val tipY: Float,
-    val leftX: Float,
-    val leftY: Float,
-    val rightX: Float,
-    val rightY: Float,
-) {
-    fun inside(width: Float, height: Float): Boolean =
-        listOf(tipX to tipY, leftX to leftY, rightX to rightY).all { (px, py) ->
-            px >= -0.01f && py >= -0.01f && px <= width + 0.01f && py <= height + 0.01f
-        }
-}
-
-internal fun mapEdgeArrow(
-    x: Float,
-    y: Float,
-    outX: Float,
-    outY: Float,
-    width: Float,
-    height: Float,
-    length: Float = 6.5f,
-    wing: Float = 2.5f,
-    inset: Float = 1.5f,
-): MapEdgeArrow {
-    val span = hypot(outX, outY).coerceAtLeast(1e-4f)
-    val ux = outX / span
-    val uy = outY / span
-    val room = outwardRoom(x, y, ux, uy, width, height, inset).coerceAtLeast(0f)
-    val reach = min(length, room)
-    val tipX = x + ux * reach
-    val tipY = y + uy * reach
-    val px = -uy
-    val py = ux
-    var usedWing = wing
-    repeat(8) {
-        val tailX = tipX - ux * reach
-        val tailY = tipY - uy * reach
-        val leftX = tailX + px * usedWing
-        val leftY = tailY + py * usedWing
-        val rightX = tailX - px * usedWing
-        val rightY = tailY - py * usedWing
-        val arrow = MapEdgeArrow(tipX, tipY, leftX, leftY, rightX, rightY)
-        if (arrow.inside(width, height)) return arrow
-        usedWing *= 0.6f
-    }
-    return MapEdgeArrow(tipX, tipY, tipX, tipY, tipX, tipY)
-}
-
-private fun outwardRoom(
-    x: Float,
-    y: Float,
-    ux: Float,
-    uy: Float,
-    width: Float,
-    height: Float,
-    inset: Float,
-): Float {
-    val roomX = when {
-        ux > 1e-4f -> (width - inset - x) / ux
-        ux < -1e-4f -> (x - inset) / -ux
-        else -> Float.POSITIVE_INFINITY
-    }
-    val roomY = when {
-        uy > 1e-4f -> (height - inset - y) / uy
-        uy < -1e-4f -> (y - inset) / -uy
-        else -> Float.POSITIVE_INFINITY
-    }
-    return min(roomX, roomY)
-}
-
-/** The window stays on the midpoint, so a long flight pins both marks to opposite edges. */
-internal fun minimapLayout(
-    aircraftX: Float,
-    aircraftZ: Float,
-    yawDeg: Float,
-    homeX: Float,
-    homeZ: Float,
-    sizePx: Float,
-    marginPx: Float,
-    halfMeters: Float = MINIMAP_HALF_METERS,
-): MinimapLayout {
-    val window = MinimapWindow(
-        centerX = (aircraftX + homeX) / 2f,
-        centerZ = (aircraftZ + homeZ) / 2f,
-        sizePx = sizePx,
-        marginPx = marginPx,
-        halfMeters = halfMeters,
-    )
-    return MinimapLayout(
-        window = window,
-        aircraft = minimapPoint(aircraftX, aircraftZ, window),
-        pad = minimapPoint(homeX, homeZ, window),
-        yawDeg = yawDeg,
-    )
-}
 
 @Composable
 private fun DisconnectDialog(onDisconnect: () -> Unit, onCancel: () -> Unit) {

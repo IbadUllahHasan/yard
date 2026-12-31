@@ -32,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -264,7 +263,8 @@ private fun Today(model: YardViewModel) {
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(150.dp).clip(RoundedCornerShape(8.dp))) { drawCourse(daily) }
+        val picture = rememberMapPicture(daily.map)
+        Canvas(Modifier.size(150.dp).clip(RoundedCornerShape(8.dp))) { drawCourse(daily, picture) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(daily.title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             Text("${daily.about}.", color = Color.White)
@@ -352,16 +352,14 @@ private fun MapCard(map: FlightMap, selected: Boolean, modifier: Modifier, onCli
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val world = builtWorld(map)
-        Canvas(Modifier.size(50.dp).clipToBounds()) { drawMiniMap(OnThePad, world, halfMeters = CARD_HALF_METERS) }
+        val picture = rememberMapPicture(map, isSmall = true)
+        Canvas(Modifier.size(72.dp, 50.dp).clip(RoundedCornerShape(6.dp))) { drawMap(map, picture, MapWindow(0f, 0f, size.width, size.height, CARD_HALF_METERS)) }
         Text(map.label, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
 /** Wide enough to show the lake, the coast and the whole city. */
-private const val CARD_HALF_METERS = 170f
-
-internal val OnThePad = AircraftState.start().copy(y = 0f)
+private const val CARD_HALF_METERS = 125f
 
 /** Darkens the left side, where the words are, and leaves the view on the right. */
 @Composable

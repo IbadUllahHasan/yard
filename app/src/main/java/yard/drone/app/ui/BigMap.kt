@@ -15,10 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -26,7 +23,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import yard.drone.app.sim.Activity
 import yard.drone.app.sim.AircraftState
 import yard.drone.app.sim.Spot
 import kotlin.math.abs
@@ -35,7 +31,7 @@ import kotlin.math.min
 import kotlin.math.tan
 
 /** How far from the pad each map is worth looking at, in meters. */
-private fun reachOf(map: FlightMap): Float = when (map) {
+internal fun reachOf(map: FlightMap): Float = when (map) {
     FlightMap.NEIGHBOURHOOD -> 150f
     FlightMap.LAKESIDE -> 200f
     FlightMap.CITY -> 545f
@@ -82,7 +78,7 @@ internal fun BigMap(model: YardViewModel, eye: AircraftState) {
             model.goal()?.let { next ->
                 drawPin(measurer, if (goals.isEmpty()) "" else "${model.nextGoal + 1}", onMap(next, eye, size.width, size.height), GoalOrange, Ink)
             }
-            drawDrone(onMap(Spot(model.aircraft.x, model.aircraft.y, model.aircraft.z), eye, size.width, size.height), model.aircraft.yawDeg)
+            drawDrone(onMap(Spot(model.aircraft.x, model.aircraft.y, model.aircraft.z), eye, size.width, size.height), model.aircraft.yawDeg, 2.6.dp.toPx())
         }
         Text(
             "${model.map.label}, north is up. Tap to fly on.",
@@ -103,21 +99,4 @@ private fun DrawScope.drawPin(measurer: TextMeasurer, label: String, at: Offset,
     drawCircle(fill, radius, at)
     val text = measurer.measure(label, TextStyle(color = ink, fontSize = 11.sp, fontWeight = FontWeight.Bold))
     drawText(text, topLeft = at - Offset(text.size.width / 2f, text.size.height / 2f))
-}
-
-/** The same arrow as on the small map, but big enough to find at a glance. */
-private fun DrawScope.drawDrone(at: Offset, yawDeg: Float) {
-    val arrow = headingArrow(at.x, at.y, yawDeg)
-    val path = Path().apply {
-        moveTo(arrow.tip.x, arrow.tip.y)
-        lineTo(arrow.right.x, arrow.right.y)
-        lineTo(at.x + (at.x - arrow.tip.x) * 0.35f, at.y + (at.y - arrow.tip.y) * 0.35f)
-        lineTo(arrow.left.x, arrow.left.y)
-        close()
-    }
-    val grow = 2.6.dp.toPx()
-    scale(grow, pivot = at) {
-        drawPath(path, Color(0xFFE10600))
-        drawPath(path, Color.White, style = Stroke(1.dp.toPx() / grow * 1.5f))
-    }
 }

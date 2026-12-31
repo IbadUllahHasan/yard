@@ -42,7 +42,6 @@ private class Lakeside : Scenery(77) {
         b.addHills(GRASS_LOW, Color(0xFF557B50))
         b.addTerrain(land, ::colorAt) { steep -> if (steep > 0.25f) Finish.ROCK else Finish.GRASS }
         b.addWater(land, -260f, -120f, 260f, 260f, 5f, SHALLOW, DEEP, 3f)
-        chart()
         jetty()
         bridge()
         cabin()
@@ -56,8 +55,6 @@ private class Lakeside : Scenery(77) {
             obstacles = b.obstacles,
             note = "A lake between wooded hills. Try flying under the bridge in the east.",
             chartFill = GRASS_LOW,
-            chartSky = Color(0xFFB7D4EA),
-            marks = marks + padMarks(),
             terrain = land,
             water = b.water,
             waterLevel = WATER_Y,
@@ -115,17 +112,6 @@ private class Lakeside : Scenery(77) {
         return if (h < WATER_Y - 0.4f) BED else shore
     }
 
-    private fun chart() {
-        val size = 10f
-        for (i in -26 until 26) for (j in -26 until 26) {
-            val x = i * size
-            val z = j * size
-            val h = y(x + size / 2f, z + size / 2f)
-            if (h < WATER_Y) mark(x, z, x + size, z + size, DEEP)
-            else if (h > 7f) mark(x, z, x + size, z + size, blend(GRASS_LOW, Color(0xFF4A6E3C), smooth(7f, 30f, h)))
-        }
-    }
-
     private fun jetty() {
         val kind = ObstacleKind.JETTY
         val top = WATER_Y + 0.75f
@@ -133,7 +119,6 @@ private class Lakeside : Scenery(77) {
         val to = 76f
         fun deck(x0: Float, z0: Float, x1: Float, z1: Float) {
             b.addSolidBox(kind, x0, top - 0.14f, z0, x1, top, z1, WOOD, Finish.PLANKS)
-            mark(x0, z0, x1, z1, WOOD)
         }
         var z = from
         while (z < to) {
@@ -163,7 +148,6 @@ private class Lakeside : Scenery(77) {
         for (x in listOf(-10f, 8.6f)) {
             b.addSolidBox(kind, BRIDGE_X + x, WATER_Y - 4f, BRIDGE_Z - 2.2f, BRIDGE_X + x + 1.4f, DECK_Y - 0.6f, BRIDGE_Z + 2.2f, tint(stone, 0.86f))
         }
-        mark(x0, BRIDGE_Z - 2.6f, x1, BRIDGE_Z + 2.6f, stone)
     }
 
     private fun cabin() {
@@ -181,7 +165,6 @@ private class Lakeside : Scenery(77) {
             window(x + at, y + 1f, z - 3.5f, -1f)
         }
         b.addSolidBox(house, x - 4.5f, y - 1f, z + 3.6f, x + 4.5f, y + 0.12f, z + 6f, WOOD, Finish.PLANKS)
-        mark(x - 4.5f, z - 3.5f, x + 4.5f, z + 3.5f, wood)
     }
 
     private fun boats() {
@@ -220,7 +203,6 @@ private class Lakeside : Scenery(77) {
             val wide = 3.1f * (1f - i / 6.4f)
             b.obstacles += Obstacle.Block(kind, Extent((mast - wide).toDouble(), mast.toDouble(), z - 0.03, z + 0.03, low, low + 1.05))
         }
-        marks += ChartMark.Disc(x, z, 2f, TRIM)
     }
 
     private fun woods() {

@@ -46,15 +46,12 @@ private class Neighbourhood : Scenery(2026) {
             lamps = b.lamps,
             note = "Streets of houses around a green. Mind the power line on the north street.",
             chartFill = Color(0xFF7EAF55),
-            chartSky = Color(0xFFB7D4EA),
-            marks = marks + padMarks(),
         )
     }
 
     private fun streets() {
         for (z in listOf(-STREET_Z, STREET_Z)) {
             b.addSlab(b.ground, -EDGE, z - ROAD_HALF, EDGE, z + ROAD_HALF, ROAD_Y, ASPHALT, Finish.ASPHALT)
-            mark(-EDGE, z - ROAD_HALF, EDGE, z + ROAD_HALF, ASPHALT)
             dashes(-EDGE, EDGE) { a, c -> b.addSlab(b.ground, a, z - 0.07f, c, z + 0.07f, PAINT_Y, TRIM) }
             for (side in listOf(-1f, 1f)) {
                 val near = z + side * ROAD_HALF
@@ -72,7 +69,6 @@ private class Neighbourhood : Scenery(2026) {
                 STREET_Z + ROAD_HALF to EDGE,
             )) {
                 b.addSlab(b.ground, x - ROAD_HALF, z0, x + ROAD_HALF, z1, ROAD_Y, ASPHALT, Finish.ASPHALT)
-                mark(x - ROAD_HALF, z0, x + ROAD_HALF, z1, ASPHALT)
                 dashes(z0 + 2f, z1 - 2f) { a, c -> b.addSlab(b.ground, x - 0.07f, a, x + 0.07f, c, PAINT_Y, TRIM) }
                 val from = if (z0 > -EDGE) z0 + WALK_OUT - ROAD_HALF else z0
                 val to = if (z1 < EDGE) z1 - WALK_OUT + ROAD_HALF else z1
@@ -162,7 +158,6 @@ private class Neighbourhood : Scenery(2026) {
         if (!ridgeNorth) {
             solid(house, houseX - wide * 0.6f, eaves, far - 2.6f, houseX - wide * 0.6f + 0.8f, eaves + span * 0.75f + 0.7f, far - 1.9f, Color(0xFF9A5B48), Finish.BRICK)
         }
-        mark(houseX - wide, minOf(z(near), z(far)), houseX + wide, maxOf(z(near), z(far)), roof)
 
         // Door, step and windows. They stand a few centimeters out of the wall, inside its reach.
         solid(house, houseX - 0.55f, 0f, near - 0.04f, houseX + 0.55f, 2.15f, near, DOORS[random.nextInt(DOORS.size)], Finish.PAINT)
@@ -189,7 +184,6 @@ private class Neighbourhood : Scenery(2026) {
         solid(house, garage0, 0f, near + 1.2f, garage1, 2.5f, near + 6.8f, wall, cladding, foot = 0.72f)
         solid(house, garage0, 2.5f, near + 0.95f, garage1 + garageSide * 0.25f, 2.68f, near + 7.05f, roof)
         solid(house, garage0 + garageSide * 0.35f, 0f, near + 1.16f, garage1 - garageSide * 0.35f, 2.1f, near + 1.2f, TRIM, Finish.SIDING)
-        mark(minOf(garage0, garage1), minOf(z(near + 1.2f), z(near + 6.8f)), maxOf(garage0, garage1), maxOf(z(near + 1.2f), z(near + 6.8f)), roof)
         slab(garage0 + garageSide * 0.2f, ROAD_HALF, garage1 - garageSide * 0.1f, near + 1.2f, WALK_Y + 0.03f, Color(0xFFABA79E), Finish.ASPHALT)
         slab(houseX - 0.6f, WALK_OUT, houseX + 0.6f, near - 1.1f, PATH_Y, PAVING, Finish.PAVING)
         if (random.nextFloat() < 0.55f) car((garage0 + garage1) / 2f, z(near - 3.4f), eastWest = false)
@@ -219,7 +213,6 @@ private class Neighbourhood : Scenery(2026) {
                 val z0 = minOf(z(deep + 2f), z(deep + 6.4f))
                 b.addSlab(b.ground, x0 - 0.7f, z0 - 0.7f, x1 + 0.7f, z0 + 5.1f, PATH_Y, PAVING, Finish.PAVING)
                 b.addSlab(b.ground, x0, z0, x1, z0 + 4.4f, PAINT_Y, Color(0xFF3FA3C4), Finish.GLOSS)
-                mark(x0, z0, x1, z0 + 4.4f, Color(0xFF3FA3C4))
             }
             1 -> {
                 val zc = z(44f)
@@ -240,8 +233,6 @@ private class Neighbourhood : Scenery(2026) {
         b.addSlab(b.ground, -1.1f, 1.6f, 1.1f, end, PATH_Y, path, Finish.ASPHALT)
         b.addSlab(b.ground, -1.1f, -end, 1.1f, -1.6f, PATH_Y, path, Finish.ASPHALT)
         b.addSlab(b.ground, 1.6f, -1.1f, 12f, 1.1f, PATH_Y, path, Finish.ASPHALT)
-        mark(-1.1f, -end, 1.1f, end, path)
-        mark(1.1f, -1.1f, 12f, 1.1f, path)
         for ((x, z) in listOf(
             -16f to 9f, -12.5f to 19f, -17f to 30f, 16f to 21f, 12f to 33f, 17f to 40f, -11f to 39f,
             -17f to -9f, -14f to -22f, -16.5f to -36f, 16f to -17f, 13f to -29f, 17f to -39f,
@@ -256,7 +247,6 @@ private class Neighbourhood : Scenery(2026) {
         val blue = Color(0xFF2F73B8)
         val yellow = Color(0xFFF0B93A)
         b.addSlab(b.ground, x - 4.6f, z - 3.2f, x + 4.4f, z + 4.4f, PATH_Y, Color(0xFFE0C98F), Finish.ASPHALT)
-        mark(x - 4.6f, z - 3.2f, x + 4.4f, z + 4.4f, Color(0xFFE0C98F))
         for (px in listOf(1.2f, 2.9f)) for (pz in listOf(-0.9f, 0.8f)) {
             b.addSolidBox(kind, x + px, 0f, z + pz, x + px + 0.1f, 2.7f, z + pz + 0.1f, blue, Finish.PAINT)
         }
@@ -290,7 +280,6 @@ private class Neighbourhood : Scenery(2026) {
         for (x in stops) {
             b.addSolidBox(ObstacleKind.POLE, x - 0.14f, 0f, POLE_LINE_Z - 0.14f, x + 0.14f, top + 0.5f, POLE_LINE_Z + 0.14f, WOOD, foot = 0.7f)
             b.addSolidBox(ObstacleKind.POLE, x - 0.07f, top - 0.2f, POLE_LINE_Z - 1.1f, x + 0.07f, top - 0.04f, POLE_LINE_Z + 1.1f, WOOD)
-            marks += ChartMark.Disc(x, POLE_LINE_Z, 0.6f, Color(0xFF3A2C20))
         }
         for ((x0, x1) in stops.zipWithNext()) {
             for (across in listOf(-0.95f, 0f, 0.95f)) {

@@ -10,8 +10,8 @@ import yard.drone.app.physics.Sticks
 import yard.drone.app.physics.toCamera
 import yard.drone.app.protocol.Axes
 import yard.drone.app.protocol.StickFrame
+import yard.drone.app.sim.AircraftState
 import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,12 +57,12 @@ class LeftRightTest {
                 val seen = cameraPoint(x, 0f, z, 0f, 5f, 0f, yaw, gimbal)!!
                 assertEquals("yaw $yaw gimbal $gimbal", 4f, seen.x, 0.01f)
 
-                val layout = minimapLayout(0f, 0f, yaw, 0f, 0f, sizePx = 160f, marginPx = 8f)
-                val arrow = headingArrow(layout.aircraft.x, layout.aircraft.y, yaw)
-                val headX = arrow.tip.x - layout.aircraft.x
-                val headY = arrow.tip.y - layout.aircraft.y
-                val toX = layout.window.x(x) - layout.aircraft.x
-                val toY = layout.window.y(z) - layout.aircraft.y
+                val window = mapAround(AircraftState.start(), 208f, 140f)
+                val arrow = headingArrow(104f, 70f, yaw)
+                val headX = arrow.tip.x - 104f
+                val headY = arrow.tip.y - 70f
+                val toX = window.x(x) - 104f
+                val toY = window.y(z) - 70f
                 assertTrue("yaw $yaw is ahead on the map", headX * toX + headY * toY > 0f)
                 // Screen y grows downward, so a positive cross product is clockwise: to the right.
                 assertTrue("yaw $yaw is right on the map", headX * toY - headY * toX > 0f)
@@ -92,8 +92,8 @@ class LeftRightTest {
                 assertTrue("$origin yaw $yaw moved ${moved.x}", moved.x > 5f)
             }
             val east = fly(axes, yawDeg = 0f)
-            val layout = minimapLayout(east.x, east.z, east.yawDeg, 0f, 0f, sizePx = 160f, marginPx = 8f)
-            assertTrue("$origin", layout.aircraft.x > layout.pad.x + 5f)
+            val window = mapAround(AircraftState.start().copy(x = east.x, z = east.z), 208f, 140f)
+            assertTrue("$origin", window.x(east.x) > window.x(0f) + 5f)
         }
     }
 
@@ -124,31 +124,5 @@ class LeftRightTest {
         assertEquals(55f, east.tip.x, 0.01f)
         assertEquals(50f, east.tip.y, 0.01f)
         assertTrue(east.left.y < east.right.y)
-    }
-
-    @Test
-    fun twentyMetersFromThePadReadsTwentyMetersOnTheMap() {
-        for (size in listOf(108f, 142f, 162f, 216f)) {
-            for (yaw in headings) {
-                val x = sin(rad(yaw)) * 20f
-                val z = cos(rad(yaw)) * 20f
-                val layout = minimapLayout(x, z, 0f, 0f, 0f, sizePx = size, marginPx = 8f)
-                assertTrue(!layout.aircraft.offMap && !layout.pad.offMap)
-                // The scenery is drawn with the same window, so the pad's H is at the pad's mark.
-                assertEquals(layout.pad.x, layout.window.x(0f), 0.01f)
-                assertEquals(layout.pad.y, layout.window.y(0f), 0.01f)
-                val px = hypot(layout.aircraft.x - layout.window.x(0f), layout.aircraft.y - layout.window.y(0f))
-                assertEquals("size $size toward $yaw", 20f, px / layout.window.scale, 0.05f)
-            }
-        }
-    }
-
-    @Test
-    fun theAircraftOverAMarkIsDrawnOnThatMark() {
-        for ((x, z) in listOf(0f to 10f, 7f to 18f, -7f to 18f, 0f to 28f)) {
-            val layout = minimapLayout(x, z, 0f, 0f, 0f, sizePx = 162f, marginPx = 8f)
-            assertEquals(layout.window.x(x), layout.aircraft.x, 0.01f)
-            assertEquals(layout.window.y(z), layout.aircraft.y, 0.01f)
-        }
     }
 }

@@ -102,7 +102,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
             b.addSlab(b.water, x, RIVER_SOUTH, x + 100f, RIVER_NORTH, RIVER_LEVEL, wet)
             x += 100f
         }
-        mark(-RIVER_END, RIVER_SOUTH, RIVER_END, RIVER_NORTH, Color(0xFF4F8FA8))
         fun wall(x0: Float, z0: Float, x1: Float, z1: Float, n: Vec3) = b.push(
             b.ground,
             listOf(Vec3(x0, RIVER_BED, z0), Vec3(x1, RIVER_BED, z1), Vec3(x1, 0f, z1), Vec3(x0, 0f, z0)),
@@ -144,8 +143,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
         for (z in listOf(228f, 250f)) {
             b.addSolidBox(kind, x - 5.6f, RIVER_BED, z, x + 5.6f, -1f, z + 2f, tint(stone, 0.85f))
         }
-        mark(x - 6.4f, z0, x + 6.4f, z1, stone)
-        mark(x - HALF_ROAD, z0, x + HALF_ROAD, z1, ASPHALT)
         b.small {
             dashes(z0 + 3f, z1 - 3f) { a, c -> b.addSlab(b.solid, x - 0.08f, a, x + 0.08f, c, PAINT_Y, TRIM) }
             for (z in listOf(222f, 258f)) for (side in listOf(-5.7f, 5.6f)) {
@@ -166,11 +163,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
             listOf(-town, RIVER_NORTH + 5f, town, town),
         )
         for ((x0, z0, x1, z1) in sheets) b.addSlab(b.ground, x0, z0, x1, z1, LAWN_Y, ASPHALT, Finish.ASPHALT)
-        for (line in LINES) {
-            mark(-CITY_EDGE, line - HALF_ROAD, CITY_EDGE, line + HALF_ROAD, ASPHALT)
-            mark(line - HALF_ROAD, -CITY_EDGE, line + HALF_ROAD, sea, ASPHALT)
-            mark(line - HALF_ROAD, RIVER_NORTH + 5f, line + HALF_ROAD, CITY_EDGE, ASPHALT)
-        }
         for (line in LINES) for ((from, to) in LINES.zipWithNext()) {
             val middle = (from + to) / 2f
             val inside = abs(line) <= INNER_EDGE && abs(middle) < INNER_EDGE
@@ -204,7 +196,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
             b.addSolidBox(ObstacleKind.TREE, x - 0.14f, 0f, z - 0.14f, x + 0.14f, 3f, z + 0.14f, Color(0xFF6A4B32), foot = 0.7f)
             b.addClump(ObstacleKind.TREE, x, 2.6f + r, z, r, leaf, Random((x * 73f).toInt() * 31 + (z * 57f).toInt()))
         }
-        marks += ChartMark.Disc(x, z, r, tint(leaf, 0.85f))
     }
 
     private fun curbTrees(x: Float, z: Float) {
@@ -217,7 +208,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
         val top = floors * STOREY + 0.8f
         val (a, c, d, e) = b.addFlats(x0, z0, x1, z1, top, wall)
         b.addSlab(b.solid, a + 0.3f, c + 0.3f, d - 0.3f, e - 0.3f, top + 0.06f, Color(0xFF8A8C8A), Finish.ASPHALT)
-        mark(a, c, d, e, tint(wall, 0.9f))
         val stairs = a + 2f + random.nextFloat() * (d - a - 8f)
         b.addSolidBox(kind, stairs, top, e - 5f, stairs + 3.4f, top + 2.6f, e - 1.8f, tint(wall, 0.85f))
         b.small {
@@ -269,7 +259,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
             b.addSolidBox(kind, x - 0.25f, base + 3.4f, z + half - 4.5f, x + 0.25f, base + 22f, z + half - 4f, STEEL)
             b.addSolidBox(kind, x - 0.4f, base + 22f, z + half - 4.65f, x + 0.4f, base + 22.7f, z + half - 3.85f, Color(0xFFE0281E), Finish.LAMP)
         }
-        mark(x - half, z - half, x + half, z + half, tint(wall, 1.1f))
         curbTrees(x, z)
     }
 
@@ -297,7 +286,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
     private fun rowHouses(x: Float, z: Float) {
         val house = ObstacleKind.HOUSE
         b.addSlab(b.ground, x - 30f, z - 14f, x + 30f, z + 14f, WALK_Y + 0.04f, TURF, Finish.GRASS)
-        mark(x - 30f, z - 14f, x + 30f, z + 14f, TURF)
         for (side in listOf(-1f, 1f)) {
             val z0 = if (side < 0f) z - 25.2f else z + 14.4f
             for (n in 0 until 5) {
@@ -306,7 +294,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
                 val top = 2 * STOREY + random.nextFloat()
                 val (a, c, d, e) = b.addFlats(x0, z0, x0 + 10.8f, z0 + 10.8f, top, wall)
                 b.addGable(house, a - 0.4f, c - 0.5f, d + 0.4f, e + 0.5f, top - 0.1f, top + 3.4f, TILE_ROOFS[random.nextInt(TILE_ROOFS.size)], wall, 0.4f, ridgeNorth = false)
-                mark(a, c, d, e, tint(wall, 0.9f))
             }
         }
         for (at in listOf(-18f, 2f, 19f)) streetTree(x + at, z + random.nextFloat() * 10f - 5f)
@@ -314,7 +301,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
 
     private fun park(x: Float, z: Float) {
         b.addSlab(b.ground, x - 32f, z - 32f, x + 32f, z + 32f, WALK_Y + 0.04f, TURF, Finish.GRASS)
-        mark(x - 32f, z - 32f, x + 32f, z + 32f, TURF)
         val path = Color(0xFFD3C7A8)
         b.addSlab(b.ground, x - 32f, z - 1.4f, x + 32f, z + 1.4f, WALK_Y + 0.08f, path, Finish.ASPHALT)
         b.addSlab(b.ground, x - 1.4f, z - 32f, x + 1.4f, z + 32f, WALK_Y + 0.08f, path, Finish.ASPHALT)
@@ -333,7 +319,6 @@ internal abstract class OuterCity(seed: Int) : Scenery(seed) {
             val at = x - 32f + i * 8f
             b.addSlab(b.ground, at, z - 22f, at + 8f, z + 22f, WALK_Y + 0.05f, tint(TURF, if (i % 2 == 0) 1f else 1.12f), Finish.GRASS)
         }
-        mark(x - 32f, z - 22f, x + 32f, z + 22f, TURF)
         for (side in listOf(-1f, 1f)) {
             b.addSlab(b.ground, x - 30f, z + side * 20f - 0.1f, x + 30f, z + side * 20f + 0.1f, line, TRIM)
             b.addSlab(b.ground, x + side * 30f - 0.1f, z - 20f, x + side * 30f + 0.1f, z + 20f, line, TRIM)
