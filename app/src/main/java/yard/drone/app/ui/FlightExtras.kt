@@ -150,7 +150,8 @@ internal fun FlightMessage(model: YardViewModel, modifier: Modifier) {
         ended != null -> SummaryCard(ended, model, modifier)
         model.paused -> Unit
         model.stage == Stage.CRASHED -> Unit
-        model.stage == Stage.PARKED -> Note(if (model.activity == Activity.SCHOOL) lessonIntro(model.mission) else startLine(model.activity), modifier)
+        // An answer to a tap, such as Reconnect, comes before the line that waits here anyway.
+        model.stage == Stage.PARKED -> Note(notice ?: if (model.activity == Activity.SCHOOL) lessonIntro(model.mission) else startLine(model.activity), modifier)
         model.stage == Stage.LANDING -> Note("Battery almost empty. Landing here. Steer with the right stick.", modifier)
         countdown != null -> Column(
             modifier.background(Panel, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
