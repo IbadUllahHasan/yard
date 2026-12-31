@@ -40,6 +40,53 @@ class LifeTest {
     }
 
     @Test
+    fun facesAndLampsHaveTheirColors() {
+        val missing = LifeModels.all.flatten().count { it.color == androidx.compose.ui.graphics.Color(0) || it.color.alpha == 0f }
+        assertEquals(0, missing)
+    }
+
+    @Test
+    fun whoeverIsBumpedLeansAwayFromTheDrone() {
+        val life = Life.of(FlightMap.NEIGHBOURHOOD, Activity.FREE)
+        val who = life.movers.indexOfFirst { it.being == Being.WALKER }
+        val at = life.movers[who].at(10f)
+        val floor = life.movers[who].floor(at.x, at.z)
+        val yaw = Math.toRadians(at.yawDeg.toDouble())
+        // To the right of them, at the height of the shoulder.
+        val drone = Spot(at.x + 0.4f * kotlin.math.cos(yaw).toFloat(), floor + 1.3f, at.z - 0.4f * kotlin.math.sin(yaw).toFloat())
+        val bump = life.bumped(10f, drone)!!
+        assertEquals(who, bump.who)
+        assertEquals(-1f, bump.side)
+        assertTrue(life.overHead(who, 10f).y > floor + 1.7f)
+        assertEquals(null, life.bumped(10f, drone.copy(y = floor + 2.5f)))
+        assertEquals(null, life.bumped(10f, drone.copy(x = drone.x + 2f)))
+        fun body(time: Float, startled: Bump?) = life.poses(time, drone, null, startled = startled).filter { it.model != LifeModels.LEG }
+        val calm = body(10.1f, null)
+        val shocked = body(10.1f, bump)
+        val changed = calm.indices.filter { calm[it].rollDeg != shocked[it].rollDeg }
+        assertEquals("only one of them", 1, changed.size)
+        assertTrue(shocked[changed.single()].rollDeg < 0f)
+        assertTrue(shocked[changed.single()].y > calm[changed.single()].y)
+        val later = body(12f, bump)
+        body(12f, null).zip(later).forEach { (one, other) ->
+            assertEquals(one.y, other.y, 0.001f)
+            assertEquals(one.rollDeg, other.rollDeg, 0.001f)
+        }
+    }
+
+    @Test
+    fun aRemarkIsAlwaysOnTheScreen() {
+        val fov = fovAt(1f)
+        for (x in listOf(-9f, -1f, 0f, 1f, 9f)) for (y in listOf(-5f, 0f, 5f)) for (z in listOf(-3f, 0.1f, 1f, 8f)) {
+            val tip = remarkPlace(CameraPoint(x, y, z), 2000f, 900f, fov, 200f).tip
+            assertTrue("$tip", tip.x in 200f..1800f && tip.y in 200f..700f)
+        }
+        val ahead = remarkPlace(CameraPoint(0f, 0f, 3f), 2000f, 900f, fov, 200f)
+        assertTrue(ahead.seen)
+        assertEquals(1000f, ahead.tip.x, 1f)
+    }
+
+    @Test
     fun nothingThatMovesRunsIntoTheMap() {
         for (map in FlightMap.entries) {
             val world = builtWorld(map)

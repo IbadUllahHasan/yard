@@ -223,7 +223,9 @@ private fun SummaryCard(
             val next = if (lesson?.finished == true) model.nextMission() else null
             if (next != null) WhiteButton("Next: ${next.title}", { model.selectMission(next) })
             model.dailyResult?.let { ShareButton(it) }
-            if (next == null && model.dailyResult == null) WhiteButton("Fly again", model::reset) else DarkButton("Fly again", model::reset)
+            val goesOn = model.canKeepFlying
+            if (goesOn) WhiteButton(if (model.needsBattery) "New battery, keep flying" else "Keep flying", model::keepGoing)
+            if (next == null && model.dailyResult == null && !goesOn) WhiteButton("Start again", model::reset) else DarkButton("Start again", model::reset)
             DarkButton(if (lesson == null) "Change flight" else "All lessons", model::openChoice)
         }
     }
@@ -345,7 +347,7 @@ internal fun YardViewModel.goals(): List<Spot> = when (activity) {
 /** How the race or the landing run is going. */
 @Composable
 internal fun ChallengeReading(model: YardViewModel, modifier: Modifier) {
-    if (model.activity == Activity.FREE || model.summary != null || model.sidebarOpen) return
+    if (model.activity == Activity.FREE || model.summary != null) return
     if (model.activity == Activity.SCHOOL) return StepCard(model, modifier)
     val course = model.course
     val race = model.activity == Activity.GATES || model.activity == Activity.DAILY && model.nextGoal < course.gates.size

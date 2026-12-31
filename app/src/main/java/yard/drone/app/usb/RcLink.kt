@@ -42,7 +42,9 @@ class RcLink(
     private val onUpdate: (LinkPhase, Axes, Long) -> Unit,
     private val onMode: (SpeedMode) -> Unit = {},
     private val onRemote: (RemoteId) -> Unit = {},
-    private val onButton: (Int, Boolean) -> Unit = { _, _ -> },
+    private val onButton: (ButtonChange) -> Unit = {},
+    /** Which button a bit is, as far as the pilot has shown it. Read on the thread of the cable. */
+    private val buttonNames: () -> Map<Int, Int> = { emptyMap() },
     private val onCable: (String) -> Unit = {},
 ) {
     private val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -241,7 +243,7 @@ class RcLink(
 
     private fun readLoop(port: BytePort, firstAt: Long, session: Session): String {
         val stream = DumlStream()
-        val buttons = ButtonWatch()
+        val buttons = ButtonWatch(buttonNames)
         var lastFrame = firstAt
         var lastSim = firstAt
         while (session.live) {
@@ -262,7 +264,7 @@ class RcLink(
                 for (frame in stream.push(chunk)) {
                     StickFrame.flightMode(frame)?.let(::publishMode)
                     StickFrame.buttons(frame)?.let { word ->
-                        for ((code, down) in buttons.read(word)) main.post { onButton(code, down) }
+                        for (change in buttons.read(word)) main.post { onButton(change) }
                     }
                     val axes = StickFrame.parse(frame) ?: continue
                     lastFrame = System.currentTimeMillis()

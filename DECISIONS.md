@@ -18,7 +18,7 @@ Stick speed still lags by `tau_cmd`, and stick climb still lags by `tau_vz`. A p
 
 ## ATTI is not a remote switch position
 
-`SpeedMode` remains Sport, Normal, and Cine, because that is all the stick frame can say. `PhysicsMode.ATTI` is selected in the sidebar. While it is selected, remote and HUD mode changes do not reload the preset.
+`SpeedMode` remains Sport, Normal, and Cine, because that is all the stick frame can say. `PhysicsMode.ATTI` is selected in the settings. While it is selected, remote and HUD mode changes do not reload the preset.
 
 ## A flight starts and ends on the pad
 
@@ -138,7 +138,15 @@ A gamepad from a known maker "should work". The word "tested" waits for a report
 
 ## The remote's shutter is guessed, and the lesson checks it
 
-The two button bytes of the DJI remote have bits that no maker has described. Others report the shutter on two of them, and Yard starts with that. If another bit answers when the lesson asks for the shutter, that button becomes the shutter. All other new bits count as buttons that the pilot can give a job.
+The two button bytes of the DJI remote have bits that no maker has described. Others report the shutter on two of them, and Yard starts with that. A bit nobody has named counts as the return button. Yard once took any new bit for the shutter while the lesson asked for it. Then a curious press of the return button gave it the shutter's job, and the shutter did nothing. So now the same button has to answer three times in a row before Yard believes it. The shared report lists the bits it has seen.
+
+## Everything has one place
+
+The house button holds what belongs to the flight, and the settings hold only settings. The flying screen had a third way to start again, and the settings a fourth, and nobody knew which was which.
+
+## People are bumped, not hit
+
+A person is not an obstacle that ends a flight. The drone bounces off, they lean away and say something, and nobody is hurt. A simulator that lets people be hurt teaches the wrong thing, and one that ends the flight for it teaches nothing.
 
 ## The remote's return button stops first
 

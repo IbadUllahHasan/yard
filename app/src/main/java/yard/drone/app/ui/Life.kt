@@ -67,16 +67,41 @@ internal class Pose(val model: Int) {
     var shines = false
 }
 
+/**
+ * The drone touched somebody. [who] is their place in [Life.movers], and [at] when it was. The drone was [east]
+ * and [north] of them, or [over] their head. They lean to their [side]: 1 is right.
+ */
+internal class Bump(val who: Int, val at: Float, val east: Float, val north: Float, val over: Boolean, val side: Float)
+
+/** What people say to a pilot who bumps into them. Nobody is ever hurt. */
+internal val BumpLines = listOf(
+    "Hey! I'm walking here!",
+    "Is that thing insured?",
+    "My hair took an hour!",
+    "Do I look like a landing pad?",
+    "Personal space, please!",
+    "I only went out for bread!",
+    "Was that a hug?",
+    "Did you get my good side?",
+    "Biggest mosquito I ever saw!",
+    "Ten points for aim. Zero for manners.",
+    "Shoo! Go play with the birds!",
+    "Tell your pilot to look up!",
+)
+
+/** For somebody who gets it twice in a row. */
+internal val AgainLines = listOf("You again?", "Okay, now it's personal.", "Do we know each other?", "I'm telling the birds about you.")
+
 internal class Life(val movers: List<Mover>) {
     /** The parts of everything close enough to [eye] to be seen, at a moment. Birds keep clear of the [drone]. */
-    fun poses(time: Float, eye: Spot, drone: Spot?, zoom: Float = 1f): List<Pose> {
+    fun poses(time: Float, eye: Spot, drone: Spot?, zoom: Float = 1f, startled: Bump? = null): List<Pose> {
         val out = ArrayList<Pose>()
         for ((number, mover) in movers.withIndex()) {
             val at = mover.at(time)
             val away = hypot(at.x - eye.x, at.z - eye.z)
             if (away > mover.being.seen * zoom) continue
             when (mover.being) {
-                Being.WALKER -> walk(out, mover, at.x, at.z, at.yawDeg, time)
+                Being.WALKER -> walk(out, mover, at.x, at.z, at.yawDeg, time, startled?.takeIf { it.who == number })
                 Being.BIRD -> fly(out, mover, at.x, at.z, at.yawDeg, time, number, drone)
                 else -> out += Pose(LifeModels.of(mover.being, mover.look)).also {
                     it.x = at.x
@@ -94,8 +119,10 @@ internal class Life(val movers: List<Mover>) {
         return out
     }
 
-    private fun walk(out: MutableList<Pose>, mover: Mover, x: Float, z: Float, yawDeg: Float, time: Float) {
-        val floor = mover.floor(x, z)
+    private fun walk(out: MutableList<Pose>, mover: Mover, x: Float, z: Float, yawDeg: Float, time: Float, startled: Bump?) {
+        // Whoever was bumped into hops, and leans away for a moment.
+        val shock = if (startled == null) 0f else 1f - ((time - startled.at) / SHOCK_S).coerceIn(0f, 1f)
+        val floor = mover.floor(x, z) + HOP * sin(((1f - shock) * 3f).coerceAtMost(1f) * PI.toFloat())
         // One step of each leg every second or so, which is what the speed of the routes needs.
         val stride = sin((time + mover.start) * 2f * PI.toFloat() * 0.95f)
         out += Pose(LifeModels.of(Being.WALKER, mover.look)).also {
@@ -103,6 +130,7 @@ internal class Life(val movers: List<Mover>) {
             it.y = floor + 0.02f * abs(stride)
             it.z = z
             it.yawDeg = yawDeg
+            it.rollDeg = LEAN_DEG * shock * (startled?.side ?: 0f)
         }
         val side = Math.toRadians(yawDeg.toDouble())
         for (way in listOf(-1f, 1f)) out += Pose(LifeModels.LEG).also {
@@ -168,7 +196,37 @@ internal class Life(val movers: List<Mover>) {
         Spot(at.x, mover.floor(at.x, at.z) + 1.2f, at.z).distance(drone.x, drone.y, drone.z) < KEEP_AWAY
     }
 
+    /** Whom the [drone] touches now, or null. */
+    fun bumped(time: Float, drone: Spot): Bump? {
+        for ((number, mover) in movers.withIndex()) {
+            if (mover.being != Being.WALKER) continue
+            val at = mover.at(time)
+            val east = drone.x - at.x
+            val north = drone.z - at.z
+            if (abs(east) > REACH || abs(north) > REACH || hypot(east, north) > REACH) continue
+            val floor = mover.floor(at.x, at.z)
+            if (drone.y < floor - 0.2f || drone.y > floor + TALL + 0.15f) continue
+            val yaw = Math.toRadians(at.yawDeg.toDouble())
+            val right = east * kotlin.math.cos(yaw).toFloat() - north * sin(yaw).toFloat()
+            return Bump(number, time, east, north, over = drone.y > floor + 1.5f, side = if (right > 0f) -1f else 1f)
+        }
+        return null
+    }
+
+    /** Over the head of someone on foot, for what they say. */
+    fun overHead(who: Int, time: Float): Spot {
+        val mover = movers[who]
+        val at = mover.at(time)
+        return Spot(at.x, mover.floor(at.x, at.z) + TALL + 0.1f, at.z)
+    }
+
     companion object {
+        /** How close the middle of the drone comes to the middle of a person before they touch. */
+        const val REACH = 0.55f
+        private const val TALL = 1.78f
+        private const val SHOCK_S = 1.1f
+        private const val HOP = 0.16f
+        private const val LEAN_DEG = 7f
         const val HIP = 0.86f
         const val KEEP_AWAY = 3f
         private const val SHY = 9f
@@ -329,6 +387,12 @@ private fun coastLife(): List<Mover> = buildList {
 
 /** What each of them looks like, facing north with its feet, wheels or water line at height 0. */
 internal object LifeModels {
+    // Above [all], which is built from them: further down they would still be black by then.
+    private val DARK = Color(0xFF1B1D20)
+    private val WINDOWS = Color(0xFF26323B)
+    private val HEAD = Color(0xFFF1EFD9)
+    private val TAIL = Color(0xFF9C2A22)
+    private val SKIN = Color(0xFFD9A07A)
     private val SHIRTS = listOf(0xFFB3352E, 0xFF2E5E9E, 0xFFE8E2D4, 0xFF3F7A38, 0xFFD9A441, 0xFF5B4A7A).map { Color(it) }
     private val HULLS = listOf(0xFFF7F5F0, 0xFFB3352E, 0xFF2E5E9E).map { Color(it) }
     private val VANS = listOf(0xFFF1F1EE, 0xFF4A6E8A, 0xFFD9A441).map { Color(it) }
@@ -392,12 +456,6 @@ internal object LifeModels {
     }
 
     private fun built(add: Builder.() -> Unit): List<WorldFace> = Builder().apply(add).b.solid
-
-    private val DARK = Color(0xFF1B1D20)
-    private val WINDOWS = Color(0xFF26323B)
-    private val HEAD = Color(0xFFF1EFD9)
-    private val TAIL = Color(0xFF9C2A22)
-    private val SKIN = Color(0xFFD9A07A)
 
     private fun Builder.wheels(half: Float, spots: List<Float>, r: Float) {
         for (z in spots) for (x in listOf(-half, half - 0.22f)) box(x, 0f, z - r, x + 0.22f, 2f * r, z + r, DARK, Finish.MATTE)

@@ -31,7 +31,7 @@ You don't need a drone or a remote. Fly with the sticks on the screen, with a ga
 - 📅 A new daily challenge, the same for everyone, with a score to share
 - 🏁 Race your own best run through the gates, land on targets, or just wander
 - 🆘 Practise a lost signal, a sudden gust, a battery fault and flying without GPS
-- 🚗 Cars, boats, birds and people that move, in a city a kilometer across
+- 🚗 Cars, boats, birds and people that move, in a city a kilometer across. Bump into someone and they have something to say
 - 🗺️ Follow the drone on a small map, and tap it to see everything from above
 - 🌅 Fly by day, at sunset or under a big moon, in clear air, rain or fog
 - 🍃 Choose calm air, a breeze or gusts
@@ -83,7 +83,7 @@ Not connecting? The [guide](docs/GUIDE.md) has fixes.
 
 **Does my controller work?** Most gamepads should, and the DJI RC-N2 and RC-N3 should too, but only the RC-N1 has been flown for real so far. In Yard, open **Set up and test**, then share the report [here](../../issues). It helps everyone who has the same one.
 
-**Is it slow on your phone?** While flying, tap **⋯** at the top right and leave **Graphics** on **Auto**, which finds the best picture for your phone. **Battery** saves power with a simpler one. **Test this phone's speed** takes a minute, and you can share the result [here](../../issues).
+**Is it slow on your phone?** While flying, tap **⋯** at the top right, then **App**, and leave **Graphics** on **Auto**, which finds the best picture for your phone. **Battery** saves power with a simpler one. **Test this phone's speed** takes a minute, and you can share the result [here](../../issues).
 
 **Found a bug or have an idea?** [Tell me here](../../issues).
 

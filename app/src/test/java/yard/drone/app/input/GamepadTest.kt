@@ -163,7 +163,7 @@ class GamepadTest {
         assertEquals(listOf(RemoteButton.SHUTTER to true), read(0x01, 0x20))
         assertEquals("its second bit is the same button", emptyList<Any>(), read(0x01, 0x60))
         assertEquals(listOf(RemoteButton.SHUTTER to false, RemoteButton.PAUSE to true), read(0x01, 0x80))
-        assertEquals(listOf(RemoteButton.PAUSE to false, REMOTE_BUTTONS + 14 to true), read(0x41, 0x00))
+        assertEquals("a bit without a name, after the return button has spoken", listOf(RemoteButton.PAUSE to false), read(0x41, 0x00))
     }
 
     private val done = mutableListOf<Any>()

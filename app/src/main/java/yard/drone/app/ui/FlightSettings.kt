@@ -1,14 +1,9 @@
 package yard.drone.app.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,11 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import yard.drone.app.audio.Loudness
-import yard.drone.app.physics.PhysicsMode
-import yard.drone.app.physics.StickFeel
 import yard.drone.app.physics.Wind
-import yard.drone.app.sim.Activity
 
 internal enum class Units(
     val label: String,
@@ -47,54 +38,6 @@ internal enum class StickSize(val label: String, val pad: Dp) {
     SMALL("Small", 104.dp),
     MEDIUM("Medium", 128.dp),
     LARGE("Large", 152.dp),
-}
-
-/** Everything about flying that the pilot can change, below the map choice. */
-@Composable
-internal fun FlightSettings(model: YardViewModel) {
-    val coasting = model.physicsMode == PhysicsMode.ATTI
-    Column(Modifier.fillMaxWidth()) {
-        // A lesson brings its own wind, and today's challenge its light too.
-        if (!model.setsItsOwnScene) Choice("Wind", Wind.entries, model.wind, { it.label }, model::selectWind)
-        if (model.activity != Activity.DAILY) Choice("Light", Daylight.entries, model.light, { it.label }, model::selectLight)
-        if (!model.setsItsOwnScene) Choice("Weather", Weather.entries, model.weather, { it.label }, model::selectWeather)
-        Choice("Stick feel", StickFeel.entries, model.stickFeel, { it.label }, model::selectStickFeel)
-        Choice("On-screen sticks", StickSize.entries, model.stickSize, { it.label }, model::selectStickSize)
-        Choice("View", ViewFrom.entries, model.viewFrom, { it.label }, model::selectView)
-        if (model.activity == Activity.GATES || model.activity == Activity.DAILY) {
-            Choice("Your best race", listOf(true, false), model.ghosts, { if (it) "Flies along" else "Hidden" }, model::selectGhosts)
-        }
-        Choice("Sound", Loudness.entries, model.loudness, { it.label }, model::selectLoudness)
-        Choice("Vibration", listOf(true, false), model.vibrates, { if (it) "On" else "Off" }, model::selectVibration)
-        Choice("Units", Units.entries, model.units, { it.label }, model::selectUnits)
-        Choice("Graphics", Graphics.entries, model.graphics, { it.label }, model::selectGraphics)
-        model.pictureNow?.let {
-            Text("Now: ${it.words}.", color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-        }
-        OptionChip("Test this phone's speed (1 minute)", false, Modifier.fillMaxWidth().padding(top = 6.dp), model::startSpeedTest)
-        SideHeading("Expert")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("ATTI mode", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "No position hold. The drone coasts, and drifts with the wind.",
-                    color = Color(0xFFC5D0D8),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Switch(checked = coasting, onCheckedChange = model::allowCoasting)
-        }
-    }
-}
-
-@Composable
-private fun <T> Choice(title: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
-    SideHeading(title)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-        for (option in options) {
-            OptionChip(label(option), option == selected, Modifier.weight(1f)) { onSelect(option) }
-        }
-    }
 }
 
 /** The arrow points where the wind pushes, with up meaning away from the pilot's view. */

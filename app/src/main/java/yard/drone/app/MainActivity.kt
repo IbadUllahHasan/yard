@@ -23,6 +23,7 @@ import yard.drone.app.ui.ScreenStay
 import yard.drone.app.ui.Vibration
 import yard.drone.app.ui.YardApp
 import yard.drone.app.ui.YardViewModel
+import yard.drone.app.usb.ButtonChange
 import yard.drone.app.usb.LinkPhase
 import yard.drone.app.usb.RcLink
 
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
             ::onRemoteMode,
             onRemote = { model.controller.meet(it) },
             onButton = ::onRemoteButton,
+            buttonNames = { model.controller.bitNames },
             onCable = { model.controller.cable = it },
         )
         link.start()
@@ -121,9 +123,9 @@ class MainActivity : ComponentActivity() {
         if (stay.mode(next, now)) holdScreen(now)
     }
 
-    private fun onRemoteButton(code: Int, down: Boolean) {
-        model.onRemoteButton(code, down)
-        if (down) holdPress()
+    private fun onRemoteButton(change: ButtonChange) {
+        model.onRemoteButton(change.code, change.down, change.bits)
+        if (change.down) holdPress()
     }
 
     /** A gamepad does not count as touching the screen, so it has to keep the phone awake here. */

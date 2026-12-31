@@ -37,7 +37,7 @@ internal val Releases = listOf(
             group(
                 "Maps and weather",
                 "The city is a kilometer across, with a river, bridges and towers.",
-                "Cars, buses, people, birds and boats are on their way, and cars can be hit.",
+                "Cars, buses, birds and boats are on their way. Bump into people and they tell you.",
                 "Choose rain or fog, and day, sunset or night with street lights.",
                 "A big full moon hangs over clear nights.",
                 "Water mirrors the hills, the boats and the sky.",

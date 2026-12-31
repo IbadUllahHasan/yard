@@ -1,5 +1,6 @@
 package yard.drone.app.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,14 +43,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.sin
 import yard.drone.app.input.Pace
 import yard.drone.app.physics.Wind
 import yard.drone.app.sim.Activity
 import yard.drone.app.sim.AircraftState
 import yard.drone.app.sim.LandingRun
 import yard.drone.app.usb.LinkPhase
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** Behind the start screens the camera circles the pad once in two minutes, above every roof. */
 internal fun tourView(map: FlightMap, nanos: Long): AircraftState {
@@ -150,14 +151,8 @@ internal fun WelcomeScreen(model: YardViewModel, onChangelog: () -> Unit) {
 @Composable
 internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisconnect: () -> Unit) {
     Shade {
-        Column(
-            Modifier
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 40.dp, top = 16.dp, bottom = 16.dp)
-                .width(430.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-        ) {
+        // The title and the tabs stay where they are, whatever is under them.
+        Column(Modifier.fillMaxHeight().padding(start = 40.dp, top = 16.dp).width(450.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BackArrow(
                     Modifier.tappable(onClickLabel = "Back", onClick = model::openWelcome).padding(end = 10.dp),
@@ -169,52 +164,24 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
                     style = MaterialTheme.typography.titleLarge,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-                for ((activity, wide) in ActivityChips) {
-                    OptionChip(if (activity == Activity.LANDING) "Landing" else activity.label, activity == model.activity, Modifier.weight(wide)) { model.selectActivity(activity) }
-                }
-            }
-            if (model.activity == Activity.SCHOOL) {
-                School(model)
-                return@Column
-            }
-            if (model.activity == Activity.DAILY) {
-                Today(model)
-                return@Column
-            }
-            SideHeading("Map")
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (map in FlightMap.entries) {
-                    MapCard(map, map == model.map, Modifier.weight(1f)) { model.selectMap(map) }
-                }
-            }
-            Text(
-                mapLine(model.map, model.activity, model.best(model.activity)),
-                color = Color.White,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            SideHeading("Wind")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (wind in Wind.entries) {
-                    OptionChip(wind.label, wind == model.wind, Modifier.weight(1f)) { model.selectWind(wind) }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1.1f)) {
-                    SideHeading("Light")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (light in Daylight.entries) {
-                            OptionChip(light.label, light == model.light, Modifier.weight(if (light == Daylight.SUNSET) 1.3f else 1f)) { model.selectLight(light) }
-                        }
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    SideHeading("Weather")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (weather in Weather.entries) {
-                            OptionChip(weather.label, weather == model.weather, Modifier.weight(1f)) { model.selectWeather(weather) }
-                        }
+            SlidingTabs(ActivityTabs, model.activity, Modifier.padding(top = 10.dp), model::selectActivity)
+            AnimatedContent(
+                model.activity,
+                Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = { sideways(ActivityTabs.indexOfFirst { it.value == targetState } > ActivityTabs.indexOfFirst { it.value == initialState }) },
+                contentAlignment = Alignment.TopStart,
+                // The last three share a page, so that the maps stand still between them.
+                contentKey = { if (it == Activity.SCHOOL || it == Activity.DAILY) it else Activity.FREE },
+                label = "activity",
+            ) { shown ->
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    when (shown) {
+                        Activity.SCHOOL -> School(model)
+                        Activity.DAILY -> Today(model)
+                        else -> Places(model, shown)
                     }
                 }
             }
@@ -256,7 +223,38 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
 }
 
 /** The widths fit the words. */
-private val ActivityChips = listOf(Activity.DAILY to 0.62f, Activity.SCHOOL to 1.1f, Activity.FREE to 0.95f, Activity.GATES to 0.88f, Activity.LANDING to 0.75f)
+private val ActivityTabs = listOf(Activity.DAILY to 0.62f, Activity.SCHOOL to 1.2f, Activity.FREE to 0.95f, Activity.GATES to 0.9f, Activity.LANDING to 0.75f)
+    .map { (activity, wide) -> Tab(activity, if (activity == Activity.LANDING) "Landing" else activity.label, wide) }
+
+/** Where to fly, and in which wind, light and weather. */
+@Composable
+private fun Places(model: YardViewModel, activity: Activity) {
+    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (map in FlightMap.entries) {
+            MapCard(map, map == model.map, Modifier.weight(1f)) { model.selectMap(map) }
+        }
+    }
+    Text(
+        mapLine(model.map, activity, model.best(activity)),
+        color = Color.White,
+        style = MaterialTheme.typography.bodySmall,
+        // Always room for two, so that nothing under it moves.
+        minLines = 2,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    Line("Wind", Wind.entries, model.wind, { it.label }, model::selectWind)
+    Line("Light", Daylight.entries, model.light, { it.label }, model::selectLight)
+    Line("Weather", Weather.entries, model.weather, { it.label }, model::selectWeather)
+}
+
+/** A choice in one line, so that all of them fit under the maps without scrolling. */
+@Composable
+private fun <T> Line(title: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = Color(0xFFC5D0D8), fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.width(76.dp))
+        for (option in options) OptionChip(label(option), option == selected, Modifier.weight(1f)) { onSelect(option) }
+    }
+}
 
 /** Today's challenge, and how it went so far. */
 @Composable

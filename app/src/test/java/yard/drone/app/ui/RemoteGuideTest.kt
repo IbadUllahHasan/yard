@@ -9,10 +9,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import yard.drone.app.input.PadJob
-import yard.drone.app.input.REMOTE_BUTTONS
 import yard.drone.app.input.RemoteButton
 import yard.drone.app.protocol.Axes
 import yard.drone.app.sim.SpeedMode
+import yard.drone.app.usb.ButtonWatch
 import yard.drone.app.usb.LinkPhase
 import kotlin.math.hypot
 
@@ -189,12 +189,9 @@ class RemoteGuideTest {
         assertNotNull(model.guide)
     }
 
-    @Test
-    fun aShutterThatSpeaksDifferentlyIsLearnedInTheLesson() {
-        val model = yard()
-        model.openGuide()
-        val guide = model.guide!!
-        val odd = REMOTE_BUTTONS + 3
+    private fun YardViewModel.atTheShutter(): RemoteGuide {
+        openGuide()
+        val guide = guide!!
         guide.wait(1.5f)
         guide.push(*leftStick)
         guide.wait(2.5f)
@@ -203,11 +200,68 @@ class RemoteGuideTest {
         guide.push(rest.copy(wheel = 1f), rest.copy(wheel = -1f))
         guide.wait(2.5f)
         assertEquals(RemoteStep.SHUTTER, guide.step)
-        model.onRemoteButton(odd, true)
+        return guide
+    }
+
+    /** What one press does when the button word changes by these [bits]. */
+    private fun YardViewModel.press(watch: ButtonWatch, bits: Int) {
+        for (change in watch.read(bits) + watch.read(0)) {
+            onRemoteButton(change.code, change.down, change.bits)
+            guide?.wait(0.05f) ?: remote()
+        }
+    }
+
+    @Test
+    fun tryingAllButtonsInTheLessonMixesNoneOfThemUp() {
+        // On an RC-N1 the return button speaks with a bit that has no name.
+        val returns = 0x08
+        val model = yard()
+        val watch = ButtonWatch { model.controller.bitNames }
+        watch.read(0)
+        val guide = model.atTheShutter()
+        for (bits in listOf(returns, 0x02, 0x04)) {
+            model.press(watch, bits)
+            assertFalse("only the shutter is the shutter", guide.done)
+        }
+        assertEquals(RemotePart.MODE, guide.wrong)
+        model.press(watch, 0x60)
         assertTrue(guide.done)
-        assertEquals(PadJob.PHOTO, model.controller.remoteButtons[odd])
-        assertNull(model.controller.remoteButtons[RemoteButton.SHUTTER])
-        assertEquals(PadJob.PHOTO, yard().controller.remoteButtons[odd])
+        model.closeGuide()
+
+        model.openFlight()
+        model.takeOff()
+        repeat(100) { model.remote() }
+        assertEquals(Stage.FLYING, model.stage)
+        model.press(watch, returns)
+        assertEquals("the return button takes no photo", 0, model.photosAsked)
+        model.press(watch, 0x60)
+        assertEquals(1, model.photosAsked)
+        for (change in watch.read(returns)) model.onRemoteButton(change.code, change.down, change.bits)
+        repeat(25) { model.remote() }
+        assertTrue("holding it flies home", model.returnHome)
+    }
+
+    @Test
+    fun whoInsistsOnAButtonIsBelieved() {
+        val model = yard()
+        val watch = ButtonWatch { model.controller.bitNames }
+        watch.read(0)
+        val guide = model.atTheShutter()
+        model.press(watch, 0x01)
+        model.press(watch, 0x01)
+        assertFalse(guide.done)
+        assertTrue(guide.almostBelieves)
+        model.press(watch, 0x01)
+        assertTrue(guide.done)
+        model.closeGuide()
+        model.openFlight()
+        repeat(5) { model.remote() }
+        model.press(watch, 0x01)
+        assertEquals(1, model.photosAsked)
+        assertEquals(mapOf(0 to RemoteButton.SHUTTER), yard().controller.bitNames)
+        assertTrue("Shutter 0x0001" in model.controller.bitsSeen)
+        model.controller.forget()
+        assertTrue(yard().controller.bitNames.isEmpty())
     }
 
     @Test

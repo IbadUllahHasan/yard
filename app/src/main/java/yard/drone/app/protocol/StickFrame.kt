@@ -31,7 +31,7 @@ object StickFrame {
     private const val FUNCTION = 0x02
     private const val CAMERA_MODE = 0x04
     const val SHUTTER = 0x60
-    private const val RETURN_HOME = 0x80
+    const val RETURN_HOME = 0x80
 
     /** These rest at zero on every remote. */
     const val NAMED_BUTTONS = FUNCTION or CAMERA_MODE or SHUTTER or RETURN_HOME
@@ -74,7 +74,7 @@ object StickFrame {
 
     /**
      * The two button bytes without the mode switch, or null when this frame is not a button reply.
-     * Return and pause is bit 0x80, and the shutter reportedly 0x60. The others have no names yet.
+     * What each bit means is up to [yard.drone.app.usb.ButtonWatch].
      */
     fun buttons(frame: ByteArray): Int? = buttonReplyWord(frame)?.and(MODE_BITS.inv())
 

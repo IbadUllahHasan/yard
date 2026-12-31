@@ -13,9 +13,12 @@ import androidx.lifecycle.AndroidViewModel
 import java.io.File
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.sin
 import yard.drone.app.audio.Cue
 import yard.drone.app.audio.FlightSound
 import yard.drone.app.audio.Loudness
@@ -126,8 +129,13 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     private var noticeUntilMs = 0L
     private var peopleUntilMs = 0L
 
+    /** The last person that the drone touched, and what they have to say about it. */
+    private var bump: Bump? = null
+    private var remark by mutableStateOf<String?>(null)
+    private var lastRemark: String? = null
+
     /** The clock that the traffic goes by. It stands still while the flight does. */
-    private var lifeSeconds = 0f
+    internal var lifeSeconds = 0f
     private var life = Life(emptyList())
     var touch by mutableStateOf(Axes.center())
         private set
@@ -452,7 +460,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
                 buzz(if (whole) Buzz.CLICK else Buzz.TICK)
                 if (whole) sound.cue(Cue.GOOD)
             }
-            it.onShutterFound = { code -> controller.giveRemote(code, PadJob.PHOTO) }
+            it.onNamed = controller::nameBits
         }
     }
 
@@ -544,15 +552,52 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     private fun meetOthers() {
         val here = spot()
         simulator.moving = if (here.y - simulator.landsAt < TRAFFIC_HEIGHT) life.solids(lifeSeconds, here.x, here.z) else emptyList()
-        if (stage != Stage.FLYING || notice != null || nowMs < peopleUntilMs) return
+        meetPerson(here)
+        if (stage != Stage.FLYING || notice != null || remark != null || nowMs < peopleUntilMs) return
         if (!life.isTooCloseToPeople(lifeSeconds, here)) return
         peopleUntilMs = nowMs + PEOPLE_MS
-        say("Too close to people. Give them room.")
+        say(TOO_CLOSE)
     }
+
+    /** Bumping into somebody hurts nobody: the drone bounces off, and they say what they think of it. */
+    private fun meetPerson(here: Spot) {
+        val last = bump
+        if (last != null && lifeSeconds - last.at > REMARK_S) remark = null
+        if (simulator.onGround || simulator.crash != null || stage == Stage.PARKED) return
+        val hit = life.bumped(lifeSeconds, here) ?: return
+        bounceOff(hit)
+        // Whoever keeps pushing hears one line at a time.
+        if (last != null && lifeSeconds - last.at < BETWEEN_REMARKS_S) return
+        val lines = if (last?.who == hit.who && lifeSeconds - last.at < AGAIN_S) AgainLines else BumpLines
+        remark = (lines - setOfNotNull(lastRemark)).random().also { lastRemark = it }
+        bump = hit
+        // They say it themselves now.
+        if (notice == TOO_CLOSE) notice = null
+        buzz(Buzz.LAND)
+    }
+
+    private fun bounceOff(hit: Bump) {
+        val state = simulator.state
+        val away = if (hypot(hit.east, hit.north) > 0.05f) atan2(hit.east, hit.north).toDouble() else Math.toRadians(state.psi)
+        val speed = (hypot(state.vx, state.vy) * 0.4).coerceIn(1.2, 3.0)
+        // Straight back if there is room, or else to a side, so that the bounce is not what breaks the drone.
+        val way = listOf(0.0, 0.8, -0.8, 1.6, -1.6).map { away + it }.firstOrNull {
+            simulator.isClear(state.x + sin(it) * BOUNCE_ROOM, state.y + cos(it) * BOUNCE_ROOM, state.z, room = 0.3)
+        }
+        val along = if (way == null) 0.0 else speed
+        simulator.bounce(sin(way ?: 0.0) * along, cos(way ?: 0.0) * along, if (hit.over || way == null) 1.5 else 0.5)
+    }
+
+    /** What somebody says now, and the spot over their head. */
+    internal val spoken: Pair<String, Spot>?
+        get() {
+            val text = remark ?: return null
+            return text to life.overHead(bump?.who ?: return null, lifeSeconds)
+        }
 
     /** What moves on the map by itself, as seen from [eye]. From high above it would only be dots. */
     internal fun lifeAround(eye: AircraftState): List<Pose> =
-        if (mapOpen) emptyList() else life.poses(lifeSeconds, Spot(eye.x, eye.y, eye.z), if (screen == Screen.FLIGHT) spot() else null, zoom)
+        if (mapOpen) emptyList() else life.poses(lifeSeconds, Spot(eye.x, eye.y, eye.z), if (screen == Screen.FLIGHT) spot() else null, zoom, bump)
 
     private fun spot() = Spot(simulator.state.x.toFloat(), simulator.state.z.toFloat(), simulator.state.y.toFloat())
 
@@ -561,7 +606,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         when (stage) {
             Stage.PARKED -> {
                 if (abs(stickBuf.throttle) < SMALL_STICK) stickRested = true
-                if (stickRested && stickBuf.throttle > FIRM_STICK) takeOff()
+                if (stickRested && stickBuf.throttle > FIRM_STICK) if (canKeepFlying) keepGoing() else takeOff()
                 stickBuf.clear()
             }
             Stage.TAKING_OFF -> {
@@ -1002,6 +1047,31 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         stage = Stage.TAKING_OFF
     }
 
+    /** After a landing the flight can go on from right there, unless something was finished or broken. */
+    val canKeepFlying: Boolean
+        get() {
+            val ended = summary ?: return false
+            if (ended.crash != null || ended.challenge != null || ended.lesson?.finished == true || dailyResult != null) return false
+            return !needsBattery || activity == Activity.FREE
+        }
+
+    /** The charge is too low to go on with. */
+    val needsBattery: Boolean
+        get() = battery.charge <= Battery.LOW
+
+    /** Takes off again from where the drone has landed. An almost empty battery is swapped first. */
+    fun keepGoing() {
+        if (!canKeepFlying) return
+        if (needsBattery) {
+            battery.fill()
+            log.clear()
+            saidLow = false
+            pilotKeepsFlying = false
+        }
+        summary = null
+        takeOff()
+    }
+
     /** Cancels the return that a low battery is about to start. It does not ask again on this flight. */
     fun keepFlying() {
         pilotKeepsFlying = true
@@ -1254,10 +1324,11 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** A button of the DJI remote went down or up. */
-    fun onRemoteButton(code: Int, down: Boolean) {
+    fun onRemoteButton(code: Int, down: Boolean, bits: Int = 0) {
+        controller.saw(code, bits)
         guide?.let {
             if (down && it.tries) buzz(Buzz.TICK)
-            return it.button(code, down)
+            return it.button(code, down, bits)
         }
         if (down) remoteKeys.down(code, nowMs) else remoteKeys.up(code, nowMs)
     }
@@ -1315,6 +1386,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     private fun perform(job: PadJob) {
         when (job) {
             PadJob.TAKE_OFF -> when {
+                canKeepFlying -> keepGoing()
                 summary != null -> reset()
                 stage == Stage.PARKED -> takeOff()
                 else -> toggleReturnHome()
@@ -1462,6 +1534,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         battery.fill(if (activity == Activity.SCHOOL) mission.charge else 1.0)
         log.clear()
         flash = 0f
+        bump = null
+        remark = null
         life = Life.of(map, activity)
         recorder = TrackRecorder()
         rival = if (activity == Activity.GATES || activity == Activity.DAILY) tracks.load(trackName, trackDay, course.gates.size) else null
@@ -1494,11 +1568,17 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Opens the settings sidebar. The flight screen can call this. */
-    fun openSidebar() {
+    fun openSidebar() = openSidebar(sideTab)
+
+    internal fun openSidebar(tab: SideTab) {
+        sideTab = tab
         mapOpen = false
         homeMenu = false
         sidebarOpen = true
     }
+
+    /** Which part of the settings is open. It stays while the app runs. */
+    internal var sideTab by mutableStateOf(SideTab.WORLD)
 
     /** Closes the settings sidebar. The flight screen can call this. */
     fun closeSidebar() {
@@ -1668,6 +1748,13 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
         /** How long nothing more is said about people that are too close. */
         private const val PEOPLE_MS = 15_000L
+        private const val TOO_CLOSE = "Too close to people. Give them room."
+
+        /** How long a remark stays, the pause until the next one, and how long somebody remembers a drone. */
+        private const val REMARK_S = 3.2f
+        private const val BETWEEN_REMARKS_S = 2f
+        private const val AGAIN_S = 20f
+        private const val BOUNCE_ROOM = 1.0
 
         /** Nothing that drives or sails reaches higher than this. */
         private const val TRAFFIC_HEIGHT = 9f

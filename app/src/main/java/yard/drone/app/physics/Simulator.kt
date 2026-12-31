@@ -468,6 +468,18 @@ class Simulator(val params: PhysicsParams, private val seed: Long = 1L) {
         accum = 0.0
     }
 
+    /** Throws the drone off with this speed, east, north and up in m/s. It breaks nothing, and hovers again right after. */
+    fun bounce(east: Double, north: Double, up: Double) {
+        if (crash != null || onGround) return
+        state.vx = east
+        state.vy = north
+        state.vz = up
+        vcmdF = 0.0
+        vcmdR = 0.0
+        state.holding = false
+        state.altHolding = false
+    }
+
     /** Whether nothing solid is within [room] of a point, the land and the water included. */
     fun isClear(east: Double, north: Double, up: Double, room: Double): Boolean {
         if (up - room < maxOf(ground.height(east, north), ground.water ?: Double.NEGATIVE_INFINITY)) return false

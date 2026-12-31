@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import yard.drone.app.input.REMOTE_BUTTONS
 import yard.drone.app.input.RemoteButton
 import yard.drone.app.protocol.Axes
 import yard.drone.app.sim.AircraftState
@@ -118,8 +117,15 @@ internal class RemoteGuide(knowsAll: Boolean = false) {
     /** What just happened, for the sound and the fingers. True means that a whole step is done. */
     var onRight: (Boolean) -> Unit = {}
 
-    /** A press that Yard has no name for, where the shutter was asked for. */
-    var onShutterFound: (Int) -> Unit = {}
+    /** The pilot insists that these bits are the button that was asked for. */
+    var onNamed: (Int, Int) -> Unit = { _, _ -> }
+
+    /** How often in a row the pilot has pressed the same wrong button, and which bits it sent. */
+    private var insisted = 0
+    private var insistedBits = 0
+
+    /** One more press of the wrong button, and Yard believes that it is the right one. */
+    val almostBelieves: Boolean get() = wrong?.code != null && insisted == BELIEVED - 1
 
     private var from: RemoteStep? = null
     private var modeBefore: SpeedMode? = null
@@ -130,13 +136,17 @@ internal class RemoteGuide(knowsAll: Boolean = false) {
     /** What the last step moved has to come back before it can be wrong. */
     private var letGo = true
 
-    fun button(code: Int, down: Boolean) {
+    fun button(code: Int, down: Boolean, bits: Int = 0) {
         if (!down) return
-        val part = RemotePart.entries.firstOrNull { it.code == code }
-        if (part == null) {
-            if (tries || done || step != RemoteStep.SHUTTER || code < REMOTE_BUTTONS) return
-            onShutterFound(code)
-            return used(RemotePart.SHUTTER)
+        val part = RemotePart.entries.firstOrNull { it.code == code } ?: return
+        val asked = step.part.code
+        if (!tries && !done && glide >= 1f && asked != null && part != step.part && bits != 0) {
+            insisted = if (bits == insistedBits) insisted + 1 else 1
+            insistedBits = bits
+            if (insisted >= BELIEVED) {
+                onNamed(bits, asked)
+                return used(step.part)
+            }
         }
         used(part)
     }
@@ -153,6 +163,8 @@ internal class RemoteGuide(knowsAll: Boolean = false) {
     private fun right() {
         ask++
         wrong = null
+        insisted = 0
+        insistedBits = 0
         doneFor = 0f
         dialWent = 0f
         onRight(done)
@@ -281,6 +293,9 @@ internal class RemoteGuide(knowsAll: Boolean = false) {
         private const val DONE_S = 1.1f
         private const val WRONG_S = 2.2f
         private const val LIT_S = 2f
+
+        /** Whoever only looks around presses each button once. */
+        private const val BELIEVED = 3
         private const val FAR = 0.7f
 
         private val WHOLE = GuideCamera(0.655f, Offset(308.5f, -173f), Offset(416f, 8f))

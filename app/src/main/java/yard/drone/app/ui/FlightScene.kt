@@ -9,12 +9,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.google.android.filament.Engine
 import com.google.android.filament.Filament
@@ -23,19 +27,20 @@ import com.google.android.filament.SwapChain
 import com.google.android.filament.SwapChainFlags
 import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
-import yard.drone.app.sim.Activity
-import yard.drone.app.sim.AircraftState
-import yard.drone.app.sim.Gate
-import yard.drone.app.sim.Lost
-import yard.drone.app.sim.Spot
-import yard.drone.app.sim.Step
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import yard.drone.app.sim.Activity
+import yard.drone.app.sim.AircraftState
+import yard.drone.app.sim.Gate
+import yard.drone.app.sim.Lost
+import yard.drone.app.sim.Spot
+import yard.drone.app.sim.Step
 
 /** The camera in the scene's axes: x east, y up, z south. */
 internal class CameraAxes(val eye: DoubleArray, val ahead: DoubleArray, val up: DoubleArray)
@@ -119,8 +124,13 @@ internal class FlightScene private constructor(context: Context, private val eng
     var now by mutableStateOf(auto.now)
         private set
 
-    /** The map that is on the screen, or null before the first one. */
-    var shownMap: FlightMap? = null
+    /** The map that is on the screen, or null before the first one, and the air that it lies in. */
+    var shownMap by mutableStateOf<FlightMap?>(null)
+    var shownAir by mutableStateOf<Pair<Daylight, Weather>?>(null)
+    val veil = Veil()
+
+    /** Counts what has been put on the screen. */
+    var changes by mutableIntStateOf(0)
 
     /** Hears how many milliseconds went by between two pictures. */
     var onPicture: ((Float) -> Unit)? = null
@@ -213,8 +223,7 @@ internal class FlightScene private constructor(context: Context, private val eng
     }
 
     /**
-     * Draws one picture. [pictureWidth] is how much of the surface, from the left, the open settings
-     * leave free. [windTowardDeg] is a compass direction. [drone] is where to draw the drone, or null when
+     * Draws one picture. [pictureWidth] is how much of the surface, from the left, it takes. [windTowardDeg] is a compass direction. [drone] is where to draw the drone, or null when
      * [eye] is its own camera, and [propSpeed] is 1 in a hover. From high above, haze would hide the map.
      * [into] is the part of the surface to draw on, in its pixels, or null for all that is free.
      */
@@ -362,17 +371,30 @@ internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weath
             val large = async { Sky.picture(ScenePainter.SKY_SIZE, air) }
             Sky.picture(ScenePainter.REFLECTION_SIZE, air) to large.await()
         }.let { (small, large) -> large to small }
+        scene.veil.close()
         scene.painter.showSky(air, picture, reflection)
+        scene.shownAir = light to weather
+        scene.changes++
         sky = true
     }
     LaunchedEffect(scene, map, sky) {
+        // Another place goes dark at once. Another light only when it is ready.
+        if (scene != null && scene.shownMap != map) scene.veil.close()
         // The map waits for the first sky, so that it never shows under a black one.
         if (scene == null || !sky) return@LaunchedEffect
         val world = withContext(Dispatchers.Default) { builtWorld(map) }
         val (parts, water, pools) = withContext(Dispatchers.Default) { Triple(meshParts(world), waterParts(world), lampParts(world)) }
         scene.painter.show(parts, water, pools, world.waterLevel, world.mirrorHeight)
         scene.shownMap = map
+        scene.changes++
         ready = true
+    }
+    val settled = scene != null && scene.shownMap == map && scene.shownAir == light to weather
+    LaunchedEffect(scene, settled, map, light, weather, scene?.changes) {
+        if (!settled) return@LaunchedEffect
+        // The first picture of a new map takes the longest, so it is drawn while nobody can see it.
+        repeat(2) { withFrameNanos { } }
+        scene?.veil?.open()
     }
     LaunchedEffect(scene, map, course, activity, mission, ready) {
         // A ring on its own in an empty sky would look odd.
@@ -383,6 +405,42 @@ internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weath
     }
     LaunchedEffect(scene, graphics) { scene?.select(graphics) }
     return scene
+}
+
+internal val VeilColor = Color(0xFF101418)
+
+/** Darkens the picture while one map or light makes way for the next, so that nobody sees them jump. */
+internal class Veil {
+    private var shut = true
+    private var lastNanos = 0L
+
+    /** How dark it is now, up to 1. Dark at first, so that the first picture fades in. */
+    var shade by mutableFloatStateOf(1f)
+        private set
+
+    /** Comes back once nothing can be seen any more. */
+    suspend fun close() {
+        shut = true
+        snapshotFlow { shade }.first { it >= 1f }
+    }
+
+    fun open() {
+        shut = false
+    }
+
+    /** [instant] is for the speed test, which has no time for this. */
+    fun frame(nanos: Long, instant: Boolean) {
+        val dt = ((nanos - lastNanos) / 1e9f).coerceIn(0f, 0.05f)
+        lastNanos = nanos
+        val goal = if (shut) 1f else 0f
+        if (shade == goal) return
+        shade = if (instant) goal else if (shut) (shade + dt / CLOSE_S).coerceAtMost(1f) else (shade - dt / OPEN_S).coerceAtLeast(0f)
+    }
+
+    private companion object {
+        const val CLOSE_S = 0.16f
+        const val OPEN_S = 0.4f
+    }
 }
 
 /** Each gate or target of a challenge as the next one, and as one that comes later. */

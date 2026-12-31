@@ -8,7 +8,7 @@ The picture stays on the existing camera: y is up, and the ground is x/z. Flight
 
 `RcLink` is the only type that talks to the USB manager. While Yard is on the screen it looks once a second, and `AutoConnect` decides whether to ask, open or rest. It lets go of the remote when Yard goes out of sight, so another app can have it. `PortProbe` asks every serial channel for the sticks. Each channel gets a connection of its own, because closing a channel closes its connection.
 
-`ButtonWatch` turns the remote's button word into presses and releases, and `RemoteKeys` tells a press from a hold and one press of Fn from two. What a press then does is a `PadJob`, as on a gamepad, and `ControllerDesk` keeps the choice.
+`ButtonWatch` turns the remote's button word into presses and releases, and `RemoteKeys` tells a press from a hold and one press of Fn from two. `ControllerDesk` knows which bits have been given a name, and an unnamed one counts as the return button. What a press then does is a `PadJob`, as on a gamepad, and `ControllerDesk` keeps the choice.
 
 `RemoteGuide` is the lesson about the remote. It holds no pictures and no clock of its own, so a test can fly through it. `RemotePicture` draws the remote, and `RemoteGuideScreen` leaves a hole where the phone's glass is. The 3D picture under it is drawn into just that rectangle. Its little flight, `GuideFlight`, is not the simulator, so it cannot crash.
 
@@ -18,7 +18,7 @@ The view model says what the pilot should feel as a `Buzz`, and `Vibration` play
 
 ## Picture
 
-`ScenePainter` draws the flight picture with [Filament](https://github.com/google/filament), and `FlightScene` puts it on a `SurfaceView` that lies under the Compose readouts. The surface keeps its size when the settings open, and only the viewport on it narrows. The home arrow and the crosshair are still drawn by Compose, with `cameraPoint`. A test holds `cameraPoint` and the 3D camera to the same view.
+`ScenePainter` draws the flight picture with [Filament](https://github.com/google/filament), and `FlightScene` puts it on a `SurfaceView` that lies under the Compose readouts. The settings slide over it, so neither its size nor the view changes. When the map or the light changes, `Veil` darkens the picture first, and the new one opens from there. The home arrow and the crosshair are still drawn by Compose, with `cameraPoint`. A test holds `cameraPoint` and the 3D camera to the same view.
 
 A map is a `BuiltWorld`: flat pieces from `WorldBuilder`, and obstacles. `MapPicture` looks at the same pieces from straight above and paints the small map, the big one's cards and the shared score from them, so a map never differs from its picture. `meshParts` cuts the pieces into 100 m stretches, and longer ones far out, so that whatever is outside the picture is skipped. Cars, lamps, balconies and the like go into `small` and are only drawn from about 200 m. Water uses `materials/water.mat`, and everything else `materials/world.mat`. A `Finish` can name a `Pattern`, such as bricks or a window with a room behind it, which the material draws from the position alone. Nothing is loaded from picture or model files: the sky with its clouds comes from `Sky`, and maps and sky are worked out off the main thread.
 
@@ -62,7 +62,7 @@ An automatic shot is a `ShotPath` that is worked out and checked for obstacles b
 
 `aircraft` is where the drone is, and `eye` is where the picture is taken from. They differ after a hit, when `CrashFall` moves the camera, and in the view from behind, which `ChaseCamera` works out. Everything drawn over the picture is placed with `eye`.
 
-`Stage` says who has the sticks. `PARKED` lets nobody. `TAKING_OFF` and `LANDING` belong to `PadPilot`, and in `FLYING` the pilot has them, or `HomePilot` during a return. `CRASHED` is the fall after a hit. All of them move the drone with sticks, as a pilot would. `Battery` and `FlightLog` read the drone's state after each step. When the motors stop, or something is hit, `FlightSummary` is what the end card shows. The pilot name and the longest landed flight are kept in the `yard` preferences.
+`Stage` says who has the sticks. `PARKED` lets nobody. `TAKING_OFF` and `LANDING` belong to `PadPilot`, and in `FLYING` the pilot has them, or `HomePilot` during a return. `CRASHED` is the fall after a hit. All of them move the drone with sticks, as a pilot would. `keepGoing` goes from a landing back to `PARKED` on the same spot. `Battery` and `FlightLog` read the drone's state after each step. When the motors stop, or something is hit, `FlightSummary` is what the end card shows. The pilot name and the longest landed flight are kept in the `yard` preferences.
 
 The remote repeats its return button's state many times a second, so the view model acts only when it changes.
 
@@ -84,7 +84,7 @@ An emergency is a mission with `troubles`: while such a step lasts, the view mod
 
 ## Settings
 
-`FlightSettings` is drawn inside the existing `SettingsSidebar`. It holds wind, light, weather, stick feel, on-screen stick size, view, sound, units, graphics and the ATTI switch, stored by name in the `yard` preferences. Before 1.4 every number had a slider, and values saved from those are deleted at launch.
+`SettingsMenu` lies over the flight and has a page for each `SideTab`: the world, flying, the controls and the app. What belongs to the flight itself, such as starting again, is only behind the house button, in `HomeMenu`. Choices are stored by name in the `yard` preferences. Before 1.4 every number had a slider, and values saved from those are deleted at launch.
 
 Return-to-home is not part of the physics step. The view model asks `HomePilot` for stick positions each frame. `HomePilot` slows the approach so the aircraft can stop over the pad, then descends when it is close and slow. `ReturnPath` runs first. When a house, tree or pole is on the straight line to the pad, it stops the aircraft and climbs over, and `HomePilot` gets the sticks once the line is clear.
 

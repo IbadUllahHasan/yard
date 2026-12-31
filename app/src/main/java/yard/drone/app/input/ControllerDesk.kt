@@ -63,6 +63,14 @@ class ControllerDesk(private val prefs: SharedPreferences) {
     var remoteButtons by mutableStateOf(prefs.getString(REMOTE_KEY, null)?.let(PadSetup::parse)?.buttons ?: RemoteButton.standard)
         private set
 
+    /** Which button of the remote a bit of its button word is, where the pilot had to show it. The cable's thread reads this. */
+    @Volatile
+    var bitNames: Map<Int, Int> = readBits(prefs.getString(BITS_KEY, null))
+        private set
+
+    /** The bits that each button of the remote has sent, for the report. */
+    private var seenBits = emptyMap<Int, Int>()
+
     /** Where the gamepad's sticks are, for the flight. */
     var axes by mutableStateOf(Axes.center())
         private set
@@ -82,7 +90,7 @@ class ControllerDesk(private val prefs: SharedPreferences) {
     private var learned = emptyMap<PadStick, AxisPick>()
 
     val isChanged: Boolean
-        get() = pad?.let { setup != PadSetup.default(it) } == true || remoteButtons != RemoteButton.standard
+        get() = pad?.let { setup != PadSetup.default(it) } == true || remoteButtons != RemoteButton.standard || bitNames.isNotEmpty()
 
     fun plug(next: Pad) {
         if (next == pad) return
@@ -182,8 +190,9 @@ class ControllerDesk(private val prefs: SharedPreferences) {
     /** Back to how this controller came. */
     fun forget() {
         learning = null
-        val edit = prefs.edit().remove(REMOTE_KEY)
+        val edit = prefs.edit().remove(REMOTE_KEY).remove(BITS_KEY)
         remoteButtons = RemoteButton.standard
+        bitNames = emptyMap()
         pad?.let {
             edit.remove(it.key)
             setup = PadSetup.default(it)
@@ -200,6 +209,20 @@ class ControllerDesk(private val prefs: SharedPreferences) {
         learning = null
         if (code >= REMOTE_BUTTONS) giveRemote(code, job) else keep((setup ?: return).with(code, job))
     }
+
+    /** The pilot has shown that these bits are this button. What the button does stays as it is. */
+    fun nameBits(bits: Int, code: Int) {
+        bitNames = bitNames + (0 until 16).filter { bits and (1 shl it) != 0 }.map { it to code }
+        prefs.edit().putString(BITS_KEY, bitNames.entries.joinToString(",") { "${it.key}=${it.value}" }).apply()
+    }
+
+    fun saw(code: Int, bits: Int) {
+        seenBits = seenBits + (code to ((seenBits[code] ?: 0) or bits))
+    }
+
+    /** Such as "Shutter 0x0060, Fn 0x0002". */
+    val bitsSeen: String
+        get() = seenBits.entries.joinToString(", ") { "${buttonName(it.key)} 0x%04x".format(it.value) }
 
     fun giveRemote(code: Int, job: PadJob) {
         remoteButtons = PadSetup(emptyMap(), null, null, remoteButtons).with(code, job).buttons
@@ -239,7 +262,13 @@ class ControllerDesk(private val prefs: SharedPreferences) {
     }
 
     private companion object {
-        const val REMOTE_KEY = "remote_jobs"
+        const val REMOTE_KEY = "remote_work"
+        const val BITS_KEY = "remote_bits"
+
+        fun readBits(text: String?): Map<Int, Int> = text.orEmpty().split(",").mapNotNull { part ->
+            val (bit, code) = part.split("=").map { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return@mapNotNull null
+            if (bit == null || code == null) null else bit to code
+        }.toMap()
 
         /** This close to where it rested, a stick counts as let go. */
         const val BACK = 0.3f
@@ -266,6 +295,7 @@ fun controllerReport(desk: ControllerDesk, app: String, phone: String, android: 
     appendLine(test.directions.joinToString(", ") { (name, reach) -> "$name ${percent(reach)}" })
     appendLine("Camera tilt: up ${percent(test.tiltUp)}, down ${percent(test.tiltDown)}")
     appendLine("Buttons: " + (test.pressed.sorted().joinToString(", ") { "${buttonName(it, KnownPads.isPlayStation(pad))} ($it)" }.ifEmpty { "none pressed" }))
+    if (desk.bitsSeen.isNotEmpty()) appendLine("Remote's button bits: ${desk.bitsSeen}")
     if (remote == null && pad != null) {
         appendLine("Axes: " + pad.axes.joinToString(", ") { "${it.id} from ${it.min} to ${it.max}" })
         desk.setup?.let { appendLine("Setup: ${it.write()}") }

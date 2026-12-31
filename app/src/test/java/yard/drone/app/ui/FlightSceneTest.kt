@@ -4,8 +4,8 @@ import yard.drone.app.sim.AircraftState
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,6 +13,24 @@ import org.junit.Test
 
 /** What is handed to the graphics chip. The chip itself is not there in these tests. */
 class FlightSceneTest {
+    @Test
+    fun theVeilClosesFasterThanItOpens() {
+        val veil = Veil()
+        var nanos = 1_000_000_000L
+        fun run(frames: Int, instant: Boolean = false) = repeat(frames) { nanos += 16_000_000L; veil.frame(nanos, instant) }
+        run(30)
+        assertEquals("dark until there is something to see", 1f, veil.shade, 0f)
+        veil.open()
+        run(10)
+        assertTrue(veil.shade in 0.3f..0.9f)
+        run(30)
+        assertEquals(0f, veil.shade, 0f)
+        val closing = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch { veil.close() }
+        run(1, instant = true)
+        assertEquals(1f, veil.shade, 0f)
+        closing.cancel()
+    }
+
     @Test
     fun the3dPictureAndTheHomeArrowLookTheSameWay() {
         for (yaw in listOf(0f, 40f, 90f, -135f, 180f)) {

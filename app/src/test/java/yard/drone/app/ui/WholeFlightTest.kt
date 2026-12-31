@@ -117,6 +117,92 @@ class WholeFlightTest {
     }
 
     @Test
+    fun afterALandingTheFlightGoesOnFromThere() {
+        val model = flying()
+        model.hold(forward = 1f, seconds = 3.0)
+        model.run(2.0)
+        model.hold(climb = -1f, seconds = 12.0)
+        val there = model.aircraft
+        assertTrue(there.z > 5f)
+        assertTrue(model.canKeepFlying)
+        val charge = model.charge
+        val seconds = model.summary!!.seconds
+        model.keepGoing()
+        assertNull(model.summary)
+        model.run(6.0)
+        assertEquals(Stage.FLYING, model.stage)
+        assertEquals(there.z, model.aircraft.z, 0.5f)
+        assertEquals(there.y + 1.2f, model.aircraft.y, 0.2f)
+        assertTrue("the same battery", model.charge < charge)
+        // The stick does it too, and the numbers are those of the whole flight.
+        model.hold(climb = -1f, seconds = 12.0)
+        assertTrue(model.summary!!.seconds > seconds + 3f)
+        model.run(0.2)
+        model.hold(climb = 1f, seconds = 0.2)
+        assertNull(model.summary)
+        assertEquals(Stage.TAKING_OFF, model.stage)
+    }
+
+    @Test
+    fun nothingGoesOnAfterACrash() {
+        val model = flying()
+        model.hold(forward = 1f, seconds = 60.0)
+        model.run(6.0)
+        assertNotNull(model.summary!!.crash)
+        assertFalse(model.canKeepFlying)
+        model.keepGoing()
+        assertNotNull(model.summary)
+    }
+
+    @Test
+    fun bumpingIntoSomebodyIsFunnyAndHurtsNobody() {
+        // From the pad to the first person within reach, at the height of their chest, as fast as it goes.
+        val model = flying()
+        val said = LinkedHashSet<String>()
+        val felt = mutableListOf<Buzz>()
+        model.onBuzz = { felt += it }
+        var bumps = 0
+        model.chase(seconds = 90.0) {
+            model.spoken?.let { (text, over) ->
+                if (said.add(text)) {
+                    bumps++
+                    assertTrue(hypot(over.x - model.aircraft.x, over.z - model.aircraft.z) < 2f)
+                }
+            }
+        }
+        assertTrue("$said", bumps >= 3)
+        assertTrue(said.all { it in BumpLines || it in AgainLines })
+        assertTrue(Buzz.LAND in felt)
+        assertFalse(Buzz.CRASH in felt)
+        assertEquals(Stage.FLYING, model.stage)
+        model.run(5.0)
+        assertNull("nobody talks forever", model.spoken)
+    }
+
+    /** Flies at whoever is closest, over the roofs first and then straight at them. */
+    private fun YardViewModel.chase(seconds: Double, look: () -> Unit) {
+        val life = Life.of(map, Activity.FREE)
+        repeat((seconds / 0.05).toInt()) {
+            val here = aircraft
+            val people = life.movers.filter { it.being == Being.WALKER }.map { it.at(lifeSeconds) }
+            val goal = people.minBy { hypot(it.x - here.x, it.z - here.z) }
+            // Where they are, less the way that the drone still coasts.
+            val east = goal.x - here.x - 0.4f * here.vx
+            val north = goal.z - here.z - 0.4f * here.vz
+            val away = hypot(goal.x - here.x, goal.z - here.z)
+            val height = if (away > 8f) 14f else if (away > 2f && here.y > 3f) 3f else 1.4f
+            val yaw = Math.toRadians(here.yawDeg.toDouble())
+            val ahead = (north * kotlin.math.cos(yaw) + east * kotlin.math.sin(yaw)).toFloat()
+            val side = (east * kotlin.math.cos(yaw) - north * kotlin.math.sin(yaw)).toFloat()
+            val go = if (away < 3f) 1f else if (away < 8f || here.y > 12f) 0.4f else 0f
+            onTouch(Axes.center().copy(leftY = ((height - here.y) * 0.5f).coerceIn(-1f, 1f), rightX = (side * go).coerceIn(-1f, 1f), rightY = (ahead * go).coerceIn(-1f, 1f)))
+            run(0.05)
+            look()
+        }
+        onTouch(Axes.center())
+    }
+
+    @Test
     fun landingStopsTheMotorsAndSumsUpTheFlight() {
         val model = flying()
         model.hold(climb = 1f, seconds = 2.0)

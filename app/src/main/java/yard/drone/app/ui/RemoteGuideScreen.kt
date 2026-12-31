@@ -151,7 +151,7 @@ private fun StepWords(model: YardViewModel, guide: RemoteGuide) {
             val (say, color) = when {
                 model.phase !is LinkPhase.Connected -> "The remote is gone. Plug it back in to go on." to GuideWrong
                 guide.done -> "That's it!" to GuideRight
-                wrong != null -> "That's ${spoken(wrong)}. Try the glowing one." to GuideWrong
+                wrong != null -> (if (guide.almostBelieves) "Yard takes that for ${spoken(wrong)}. If it is the glowing one, press it once more." else "That's ${spoken(wrong)}. Try the glowing one.") to GuideWrong
                 else -> step.asks[guide.ask.coerceAtMost(step.asks.lastIndex)].text to StarGold
             }
             Text(say, color = color, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp))

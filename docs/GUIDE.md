@@ -55,15 +55,26 @@ In the menus, move with the cross and pick with A. The sticks on the screen work
 - **Take off and Land:** one button at the top left. In the air, tap it and hold one of the two for a moment. **Land here** goes straight down, and the right stick still moves the spot. **Return home** climbs over anything in the way, flies back to the pad and lands. The same button stops either of them. So does pushing the left stick up while the drone lands.
 - **Small map:** shows what is around the drone, with north up. The higher you fly, the more it shows. Tap it to see the whole map from above, or the part with the gates and targets in a challenge. Tap again to fly on. The flight waits meanwhile.
 - **House button:** pauses the flight. Keep flying, start again, change the map or go to the main menu.
-- **Menu button:** pauses the flight and opens the settings. Tap beside them to close them.
+- **Menu button:** pauses the flight and opens the settings over the picture. Tap beside them to close them.
 
-**Vibration** in the menu switches off what you feel when you crash, land, press a button, or run low on battery.
+After a landing, **Keep flying** takes off again from where you are, with the battery that is left. If that is too little, it gives you a new one. Pushing the left stick up does the same.
 
-**Light** in the menu switches between day, sunset and night, and **Weather** between clear, rain and fog. **Graphics** is on Auto, which finds the best picture that your phone can keep smooth, and remembers it. A slow phone gets a lighter picture that stays sharp. High starts with everything on and only eases off when your phone struggles. Battery saves power with a simpler picture. **Test this phone's speed** flies by itself for a minute and shows how fast your phone is.
+## Settings
+
+The settings have four tabs:
+
+- **World:** light, weather and wind.
+- **Flying:** how the sticks feel, the view, and ATTI mode, which flies without GPS.
+- **Controls:** the controller, the size of the sticks on the screen, and vibration.
+- **App:** graphics, sound, units, your progress, and what is new.
+
+**Vibration** switches off what you feel when you crash, land, press a button, or run low on battery.
+
+**Graphics** is on Auto, which finds the best picture that your phone can keep smooth, and remembers it. A slow phone gets a lighter picture that stays sharp. High starts with everything on and only eases off when your phone struggles. Battery saves power with a simpler picture. **Test this phone's speed** flies by itself for a minute and shows how fast your phone is.
 
 If Yard ever closes by itself, it says so at the next start. **Share the reason** sends what went wrong to an app you choose. Yard sends nothing by itself.
 
-You can land on flat roofs, decks and gentle slopes. Hitting anything solid, a moving car or the water ends the flight. People step aside, but Yard tells you when you get too close.
+You can land on flat roofs, decks and gentle slopes. Hitting anything solid, a moving car or the water ends the flight. People step aside, and Yard tells you when you get too close. If you bump into someone, the drone bounces off, nobody is hurt, and they say what they think of it.
 
 ## Photos and videos
 
@@ -83,7 +94,7 @@ A quick time through the gates is worth 900 points, and a quicker one more. The 
 
 ## Race yourself
 
-In a gate race and in the daily challenge, your best run flies along as a blue drone. After each gate you see how many seconds you are ahead (−) or behind (+). **Your best race** in the menu hides it.
+In a gate race and in the daily challenge, your best run flies along as a blue drone. After each gate you see how many seconds you are ahead (−) or behind (+). **Your best race** in the settings hides it.
 
 ## Flight school
 
@@ -97,7 +108,7 @@ Three stars open the **emergencies**: a lost signal, a sudden gust, a battery fa
 
 ## Keep your progress
 
-Stars and records are kept on your phone, and uninstalling Yard can delete them. In the menu, **Save to a file** makes a copy you can put anywhere. **Load a file** brings it back, also on another phone, and keeps the better result where the two differ.
+Stars and records are kept on your phone, and uninstalling Yard can delete them. In the settings, under **App**, **Save to a file** makes a copy you can put anywhere. **Load a file** brings it back, also on another phone, and keeps the better result where the two differ.
 
 ## Build it yourself
 
