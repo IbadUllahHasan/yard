@@ -123,3 +123,23 @@ A gamepad from a known maker "should work". The word "tested" waits for a report
 ## The remote's shutter is learned, not guessed
 
 The two button bytes of the DJI remote have bits that nobody has described. Yard treats any new bit as a button, and the pilot shows which is which by pressing it.
+
+## Traffic runs on rails
+
+Cars do not see the drone or each other. Their routes and starting times keep them apart, and that is the same on every phone and costs almost nothing.
+
+## People cannot be hit
+
+Flying into someone should not be part of a game, not even by accident. They step aside, and the pilot is told to give them room.
+
+## The daily challenge has no server
+
+Yard has no internet access, so there is no list of the best pilots. Everyone gets the same course from the date alone, and a shared picture does the comparing. Nothing stops somebody from changing the date.
+
+## Only the quickest race is kept as a ghost
+
+It is about 20 KB for each course, in the app's own folder. It is not part of the progress file, which is text that a person can read.
+
+## The daily challenge ends with a landing
+
+A race teaches speed. The hundred points at the end are for slowing down in time.

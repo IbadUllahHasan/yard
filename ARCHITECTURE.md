@@ -12,13 +12,19 @@ The picture stays on the existing camera: y is up, and the ground is x/z. Flight
 
 `ScenePainter` draws the flight picture with [Filament](https://github.com/google/filament), and `FlightScene` puts it on a `SurfaceView` that lies under the Compose readouts. The surface keeps its size when the settings open, and only the viewport on it narrows. The home arrow and the crosshair are still drawn by Compose, with `cameraPoint`. A test holds `cameraPoint` and the 3D camera to the same view.
 
-A map is a `BuiltWorld`: flat pieces from `WorldBuilder`, obstacles, and minimap marks. `meshParts` cuts the pieces into 100 m stretches, so that whatever is outside the picture is skipped. Water uses `materials/water.mat`, and everything else `materials/world.mat`. A `Finish` can name a `Pattern`, such as bricks or a window with a room behind it, which the material draws from the position alone. Nothing is loaded from picture or model files: the sky with its clouds comes from `Sky`, and maps and sky are worked out off the main thread.
+A map is a `BuiltWorld`: flat pieces from `WorldBuilder`, obstacles, and minimap marks. `meshParts` cuts the pieces into 100 m stretches, and longer ones far out, so that whatever is outside the picture is skipped. Cars, lamps, balconies and the like go into `small` and are only drawn from about 200 m. Water uses `materials/water.mat`, and everything else `materials/world.mat`. A `Finish` can name a `Pattern`, such as bricks or a window with a room behind it, which the material draws from the position alone. Nothing is loaded from picture or model files: the sky with its clouds comes from `Sky`, and maps and sky are worked out off the main thread.
 
 The scene is right-handed, so its z is the map's z the other way around. `cameraAxes` and `meshParts` are the only places that turn it.
 
 `Daylight` holds the sun, sky and lamps of a time of day. When a map or the light changes, `ScenePainter` takes one small picture all around the pad, and glass and paint mirror that. `WaterMirror` draws the scene a second time in each frame, from as far below the water as the camera is above it, and the water shows that picture where it lies.
 
 `Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto. It drops the `Effects` that cost the most, lowers the resolution in steps, then drops the shadows, and tries the way back up when the picture has been smooth for a while.
+
+`Air` is a `Daylight` with a `Weather` over it. Rain is one mesh of streaks in a box that travels with the camera (`rain.mat`), and the pools of light under street lamps and in front of cars only add to what is below them (`glow.mat`).
+
+## What moves
+
+A `Mover` follows a `Route`, a closed line with round corners, and where it is depends only on the clock. So nothing has to be simulated, nothing can get stuck, and a test can check for a whole lap that nobody runs into the map or each other. `Life` hands the drone's surroundings to the picture as `Pose`s and to the simulator as moving obstacles. `Crowd` draws all copies of a model from the same triangles.
 
 ## Photos and videos
 
@@ -42,9 +48,13 @@ An automatic shot is a `ShotPath` that is worked out and checked for obstacles b
 
 The remote repeats its return button's state many times a second, so the view model acts only when it changes.
 
-`Activity` is a free flight, a gate race or precision landing. `GateRace` and `LandingRun` keep count, and `courseOf` has the gates and targets of each map. `FlightScene` holds each of them twice, as the next one and as a later one, and swaps them as the pilot gets on.
+`Activity` is a free flight, a gate race, precision landing or the daily challenge. `GateRace` and `LandingRun` keep count, and `courseOf` has the gates and targets of each map. `FlightScene` holds each of them twice, as the next one and as a later one, and swaps them as the pilot gets on.
 
 `Activity.SCHOOL` is the flight school. A `Mission` is a map, a wind, a battery charge and a list of `Step`s. `LessonRun` watches the drone and moves on from step to step, and `LessonResult` turns the finished flight into stars. The number of stars decides which jobs are open. The bot in `SchoolTest` flies every mission to three stars.
+
+An emergency is a mission with `troubles`: while such a step lasts, the view model takes the sticks away, blows harder, empties the battery or flies with the `ATTI` preset.
+
+`Daily` works out everything about a day from its date. Its gates are random spots that are kept only when `Clearance` finds a straight and free way from the last one, and a test does that for 400 days. `TrackRecorder` writes a race down ten times a second, `TrackShelf` keeps the quickest one of each course in the app's folder, and `ghostFor` says where it was at this moment.
 
 `BigMap` is the same scene seen from straight above by `viewFromAbove`, with the pins and the drone drawn over it by `onMap`. The flight is paused under it.
 
@@ -56,7 +66,7 @@ The remote repeats its return button's state many times a second, so the view mo
 
 ## Settings
 
-`FlightSettings` is drawn inside the existing `SettingsSidebar`. It holds wind, stick feel, on-screen stick size, view, sound, units, graphics and the ATTI switch, stored by name in the `yard` preferences. Before 1.4 every number had a slider, and values saved from those are deleted at launch.
+`FlightSettings` is drawn inside the existing `SettingsSidebar`. It holds wind, light, weather, stick feel, on-screen stick size, view, sound, units, graphics and the ATTI switch, stored by name in the `yard` preferences. Before 1.4 every number had a slider, and values saved from those are deleted at launch.
 
 Return-to-home is not part of the physics step. The view model asks `HomePilot` for stick positions each frame. `HomePilot` slows the approach so the aircraft can stop over the pad, then descends when it is close and slow. `ReturnPath` runs first. When a house, tree or pole is on the straight line to the pad, it stops the aircraft and climbs over, and `HomePilot` gets the sticks once the line is clear.
 

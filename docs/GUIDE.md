@@ -53,9 +53,9 @@ In the menus, move with the cross and pick with A. The sticks on the screen work
 - **House button:** pauses the flight. Keep flying, start again, change the map or go to the main menu.
 - **Menu button:** pauses the flight and opens the settings.
 
-**Light** in the menu switches between day and sunset. **Graphics** is on Auto, which drops the costly effects first when your phone gets slow. High keeps all of them, and Battery is the simplest picture.
+**Light** in the menu switches between day, sunset and night, and **Weather** between clear, rain and fog. **Graphics** is on Auto, which drops the costly effects first when your phone gets slow. High keeps all of them, and Battery is the simplest picture.
 
-You can land on flat roofs, decks and gentle slopes. Hitting anything solid, or the water, ends the flight.
+You can land on flat roofs, decks and gentle slopes. Hitting anything solid, a moving car or the water ends the flight. People step aside, but Yard tells you when you get too close.
 
 ## Photos and videos
 
@@ -67,6 +67,16 @@ The buttons above the right stick work like a real drone app.
 
 Videos have no sound, like those of a real Mini 2. They wait while the menu is open, and end with the flight.
 
+## Daily challenge
+
+Pick **Daily**. Every day has its own map, light, weather, wind and course: eight gates, and then a landing on the pad. It is the same for everyone, because the app works it out from the date.
+
+A quick time through the gates is worth 900 points, and a quicker one more. The landing adds up to 100. Fly as often as you like, and your best score of the day counts. **Share** makes a picture of your score for any app on your phone.
+
+## Race yourself
+
+In a gate race and in the daily challenge, your best run flies along as a blue drone. After each gate you see how many seconds you are ahead (−) or behind (+). **Your best race** in the menu hides it.
+
 ## Flight school
 
 Pick **Flight school** under the map choice. The tutorial and the lessons are open from the start. Each lesson and job gives up to three stars:
@@ -75,7 +85,7 @@ Pick **Flight school** under the map choice. The tutorial and the lessons are op
 2. for finishing it in the time shown,
 3. for flying it smoothly, or for landing in the middle of the pad. The list says which.
 
-Stars open the jobs, from filming a house to finding a raft. Each flight sets its own map, wind and battery, and yours come back afterwards.
+Three stars open the **emergencies**: a lost signal, a sudden gust, a battery fault, and flying without GPS. More stars open the jobs, from filming a house to finding a raft. Each flight sets its own map, wind and battery, and yours come back afterwards.
 
 ## Keep your progress
 

@@ -28,9 +28,12 @@ You don't need a drone or a remote. Fly with the sticks on the screen, with a ga
 | ![Tall buildings around a park](docs/pictures/city.jpg) | ![Cliffs and a rock arch by the sea](docs/pictures/coast.jpg) |
 
 - 🎓 Never flown? The flight school starts with your first takeoff, and stars open jobs like finding a lost hiker
-- 🏁 Race through gates, land on targets, or just wander
+- 📅 A new daily challenge, the same for everyone, with a score to share
+- 🏁 Race your own best run through the gates, land on targets, or just wander
+- 🆘 Practise a lost signal, a sudden gust, a battery fault and flying without GPS
+- 🚗 Cars, boats, birds and people that move, in a city a kilometer across
 - 🗺️ Tap the small map to see everything from above
-- 🌅 Fly by day or into the sunset, over water that mirrors the hills
+- 🌅 Fly by day, at sunset or at night, in clear air, rain or fog
 - 🍃 Choose calm air, a breeze or gusts
 - 📸 Take photos and videos, or let the drone fly a circle and film it by itself
 - 🎥 Tilt and zoom the camera, or watch from behind the drone

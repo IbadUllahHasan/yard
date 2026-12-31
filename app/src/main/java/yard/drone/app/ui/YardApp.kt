@@ -112,7 +112,7 @@ internal fun sidebarWidth(screenWidth: Dp): Dp {
 }
 
 /** Grey at the bottom of the sidebar. Goes up by 0.1 on every apk. */
-internal const val APP_VERSION = "2.5"
+internal const val APP_VERSION = "3.0"
 
 /** Landscape width, in dp, of a wide phone such as an S23 Ultra. */
 internal const val WIDE_PHONE_WIDTH_DP = 800
@@ -126,6 +126,12 @@ internal val TopHudPadding = 4.dp
 internal const val MINIMAP_HALF_METERS = 36f
 
 internal val ScreenChangelog = listOf(
+    "The city ended after a few blocks. It is now a kilometer across, with a river, bridges and towers.",
+    "Nothing moved. Cars, buses, people, birds and boats are now on their way, and cars can be hit.",
+    "It was always dry and clear. Weather now brings rain or fog, and Light has a night with street lights.",
+    "Every flight was the same. Daily is a new course each day, the same for everyone, with a score to share.",
+    "You raced alone. Your best race now flies along in blue, and each gate shows how far ahead you are.",
+    "Nothing ever went wrong. Emergencies now practise a lost signal, a gust, a battery fault and no GPS.",
     "Only a DJI remote could fly. Xbox, PlayStation and most other gamepads now do too, by Bluetooth or cable.",
     "Buttons were fixed. The controller page now lets you choose what each button and each stick does.",
     "Nobody knew which controllers work. The same page tests yours, and makes a report that you can share.",
