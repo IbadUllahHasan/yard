@@ -9,6 +9,7 @@ import com.google.android.filament.IndexBuffer
 import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance.FloatElement
 import com.google.android.filament.RenderableManager
 import com.google.android.filament.RenderTarget
 import com.google.android.filament.Renderer
@@ -83,13 +84,29 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     private var surroundings: Surroundings? = null
     private var mirrorHeight = 10f
     private val mirror = WaterMirror(engine, scene)
+
+    /** Pictures since the mirror was last painted, and where the camera was then. */
+    private var mirrorAge = Int.MAX_VALUE
+    private var mirrorFrom: CameraAxes? = null
+    private var mirrorZoom = 1f
+    private val still = StillShadows(engine)
+    private val drift = WaterDrift()
+    private val rainFall = RainFall(RAIN_BOX)
+    private var stillReady = false
+
+    /** Stands in while there is no other. */
+    private val noShadows: Texture = depthTexture(engine, 1, 1, readable = true)
+    private val dotSampler = TextureSampler(TextureSampler.MinFilter.NEAREST, TextureSampler.MagFilter.NEAREST, TextureSampler.WrapMode.CLAMP_TO_EDGE)
     private val plainSampler = TextureSampler(TextureSampler.MagFilter.LINEAR)
     private val skySampler = TextureSampler(
         TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.CLAMP_TO_EDGE,
     )
 
-    /** [middle] is where a part lies that is only drawn close by. */
-    private class Placed(val entity: Int, val vertices: VertexBuffer, val indices: IndexBuffer, val middle: FloatArray? = null, val reach: Float = 0f)
+    /** [middle] is where a part lies that is only drawn close by. [box] is there when it throws a painted shadow. */
+    private class Placed(
+        val entity: Int, val vertices: VertexBuffer, val indices: IndexBuffer, val middle: FloatArray? = null, val reach: Float = 0f,
+        val box: Pair<FloatArray, FloatArray>? = null,
+    )
 
     private var placed: List<Placed> = emptyList()
     private var waterLevel: Float? = null
@@ -114,7 +131,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     private var lamps: List<Placed> = emptyList()
     private var shower: Placed? = null
     private var spin = 0f
-    private var asked = Sharpness(1f, shadows = true, Effects.SOME)
+    private var asked = Sharpness(1f, liveShadows = true, Effects.SOME)
 
     /** What the sun's shadows are set up for. Null before there is a sun. */
     private var sunFor: Pair<Air, Boolean>? = null
@@ -133,6 +150,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             clearColor = DoubleArray(4) { if (it < 3) linear(Daylight.DAY.horizon[it]).toDouble() else 1.0 }
         }
         water.defaultInstance.setParameter("mirror", mirror.picture, plainSampler)
+        useStill(ready = false)
         use(asked)
     }
 
@@ -200,7 +218,10 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         oldLight?.let(engine::destroyIndirectLight)
         oldTexture?.let(engine::destroyTexture)
         oldMirror?.let(engine::destroyTexture)
-        if (placed.isNotEmpty()) lookAround()
+        if (placed.isNotEmpty()) {
+            paintStill()
+            lookAround()
+        }
     }
 
     /** Swaps the map. [waterLevel] is where its water lies, if it has any. */
@@ -208,11 +229,43 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         placed.forEach(::remove)
         lamps.forEach(::remove)
         lamps = pools.map { place(it, glow, LIGHT_LAYER) }
-        placed = parts.map { part -> place(part).also { if (!part.isSmall) add(it) } } + wet.map { place(it, water, WATER_LAYER).also(::add) }
+        placed = parts.map { part -> place(part, land, if (part.castsShadow) LAND_LAYER or STILL_LAYER else LAND_LAYER).also { if (!part.isSmall) add(it) } } + wet.map { place(it, water, WATER_LAYER).also(::add) }
         wetSpots = wet.map { floatArrayOf(it.center[0], it.center[1], it.center[2], hypot(it.half[0], it.half[2])) }
         this.waterLevel = waterLevel.takeIf { wet.isNotEmpty() }
         this.mirrorHeight = mirrorHeight
-        if (hasSky) lookAround()
+        if (hasSky) {
+            paintStill()
+            lookAround()
+        }
+    }
+
+    /** Paints the shadows of the map as it stands. */
+    private fun paintStill() {
+        // The small things are only up close to the camera, but all of them throw shadows.
+        val away = placed.filter { it.box != null && !scene.hasEntity(it.entity) }
+        away.forEach(::add)
+        land.defaultInstance.setParameter("wind", 0f, 0f, 0f, 0f)
+        // A picture cannot be read while it is painted.
+        useStill(ready = false)
+        still.paint(renderer, scene, air.sun, stillBoxes(placed.mapNotNull { it.box }))
+        useStill(ready = true)
+        away.forEach { scene.removeEntity(it.entity) }
+    }
+
+    private val timings = Array(4) { Renderer.FrameInfo() }
+
+    /** How long the graphics chip took for a picture just now, or null when the phone does not say. */
+    fun chipMs(): Float? {
+        val count = renderer.getFrameInfoHistory(timings)
+        return timings.take(count).firstOrNull { it.gpuFrameDuration > 0 }?.let { it.gpuFrameDuration / 1_000_000f }
+    }
+
+    private fun useStill(ready: Boolean) = land.defaultInstance.run {
+        val far = shadowFar(asked.effects)
+        setParameter("still", if (ready) still.picture else noShadows, dotSampler)
+        setParameter("toStill", FloatElement.MAT4, still.matrix, 0, 1)
+        setParameter("stillUse", if (ready) 1f else 0f, still.dot, far * 0.7f, far * 0.95f)
+        stillReady = ready
     }
 
     /** Takes the picture that glass and paint mirror, from over the pad. */
@@ -240,12 +293,13 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
 
     private fun drops(): Placed = shower ?: place(rainPart(DROPS), rain, LIGHT_LAYER).also { shower = it }
 
-    private fun letItRain(eye: DoubleArray, shot: Shot, clock: Float) {
+    private fun letItRain(eye: DoubleArray, shot: Shot, seconds: Float) {
         val toward = Math.toRadians(shot.windTowardDeg.toDouble())
         // The wind drives the drops along, and the picture shows them as streaks on their way.
         val speed = doubleArrayOf(sin(toward) * shot.windSpeed, -RAIN_FALLS, -cos(toward) * shot.windSpeed)
         val length = sqrt(speed[0] * speed[0] + speed[1] * speed[1] + speed[2] * speed[2])
-        val moved = FloatArray(3) { (speed[it] * clock - eye[it]).mod(RAIN_BOX[it]).toFloat() }
+        rainFall.step(seconds, speed)
+        val moved = rainFall.seenFrom(eye)
         rain.defaultInstance.setParameter("moved", moved[0], moved[1], moved[2])
         rain.defaultInstance.setParameter("way", (speed[0] / length).toFloat(), (speed[1] / length).toFloat(), (speed[2] / length).toFloat())
     }
@@ -341,7 +395,8 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             maxScale = next.scale
             quality = View.QualityLevel.LOW
         }
-        view.setShadowingEnabled(next.shadows)
+        view.setShadowingEnabled(next.liveShadows)
+        land.defaultInstance.setParameter("detail", if (next.detail) 1f else 0f)
         view.setShadowType(if (best) View.ShadowType.DPCF else View.ShadowType.PCF)
         view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = best }
         view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
@@ -357,16 +412,22 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             upsampling = if (best) View.QualityLevel.HIGH else View.QualityLevel.LOW
         }
         view.bloomOptions = bloom()
+        useStill(stillReady)
+        mirrorAge = Int.MAX_VALUE
         if (hasSky) placeSun()
     }
 
     private fun bloom() = View.BloomOptions().apply {
-        enabled = asked.effects >= Effects.SOME
-        strength = air.bloom
-        resolution = 256
-        levels = 5
+        val seen = asked.effects >= Effects.SOME
+        enabled = seen || asked.faintGlow
+        strength = if (seen) air.bloom else FAINT_GLOW
+        resolution = if (seen) 256 else 32
+        levels = if (seen) 5 else 3
         threshold = true
     }
+
+    /** How far off the live shadows end and the painted ones are alone. */
+    private fun shadowFar(effects: Effects) = if (effects == Effects.ALL) 130f else 70f
 
     private fun placeSun() {
         val high = asked.effects == Effects.ALL
@@ -383,8 +444,8 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             .shadowOptions(
                 LightManager.ShadowOptions().apply {
                     mapSize = if (high) 2048 else 1024
-                    shadowCascades = if (high) 4 else 2
-                    shadowFar = if (high) 260f else 110f
+                    shadowCascades = if (high) 3 else 2
+                    shadowFar = shadowFar(asked.effects)
                     stable = true
                 },
             )
@@ -408,7 +469,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         showSmall(at.eye, shot.zoom)
         crowd.show(if (placed.isEmpty()) emptyList() else shot.life)
         beams.show(if (air.isDark && placed.isNotEmpty()) shot.life.filter { it.shines } else emptyList())
-        if (air.rain) letItRain(at.eye, shot, clock)
+        if (air.rain) letItRain(at.eye, shot, seconds)
         camera.lookAt(
             at.eye[0], at.eye[1], at.eye[2],
             at.eye[0] + at.ahead[0], at.eye[1] + at.ahead[1], at.eye[2] + at.ahead[2],
@@ -418,23 +479,50 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         val east = sin(toward).toFloat() * shot.windSpeed / 10f
         val south = -cos(toward).toFloat() * shot.windSpeed / 10f
         land.defaultInstance.setParameter("wind", east, south, clock, 0f)
-        water.defaultInstance.setParameter("wind", east, south, clock, 0f)
+        drift.step(seconds, east, south)
+        water.defaultInstance.setParameter("blow", drift.blow)
+        water.defaultInstance.setParameter("drift", drift.offset(0), drift.offset(1), drift.offset(2), drift.offset(3))
+        water.defaultInstance.setParameter("driftSmall", drift.offset(4), drift.offset(5))
+        // The drone is too small for the other shadows, and its own shows how high it flies.
+        val craft = shot.drone.takeIf { placed.isNotEmpty() }
+        land.defaultInstance.setParameter("craft", craft?.x ?: 0f, craft?.y ?: 0f, -(craft?.z ?: 0f), if (craft == null) 0f else 1f)
 
         val level = waterLevel
         val mirrors = level != null && hasSky && shot.hazy && asked.effects >= Effects.SOME && shot.eye.y > level &&
             seesWater(at, fovAt(shot.zoom) * 0.6)
         water.defaultInstance.setParameter("mirrored", if (mirrors) 1f else 0f)
+        var paints = false
         if (mirrors) {
-            val share = asked.scale * if (asked.effects == Effects.ALL) 0.75f else 0.5f
+            val best = asked.effects == Effects.ALL
+            val share = asked.scale * if (best) 0.6f else 0.4f
             if (mirror.fit((width * share).toInt(), (height * share).toInt())) {
                 water.defaultInstance.setParameter("mirror", mirror.picture, plainSampler)
+                mirrorAge = Int.MAX_VALUE
             }
-            mirror.aim(camera, width.toDouble() / height, shot.zoom.toDouble(), level!!.toDouble(), haze)
+            // Every other picture is enough, unless the view has jumped.
+            paints = best || mirrorAge > 0 || shot.zoom != mirrorZoom || mirrorFrom?.isNear(at) != true
         }
-        if (!renderer.beginFrame(chain, frameNanos)) return false
-        if (mirrors) renderer.render(mirror.view)
+        if (paints) {
+            mirror.aim(camera, width.toDouble() / height, shot.zoom.toDouble(), level!!.toDouble(), haze)
+            water.defaultInstance.setParameter("toMirror", FloatElement.MAT4, mirror.toMirror, 0, 1)
+            mirrorFrom = at
+            mirrorZoom = shot.zoom
+        }
+        if (!renderer.beginFrame(chain, frameNanos)) {
+            // The mirror was aimed but not painted.
+            if (paints) mirrorAge = Int.MAX_VALUE
+            return false
+        }
+        if (paints) renderer.render(mirror.view)
+        mirrorAge = if (paints) 0 else mirrorAge.coerceAtMost(1_000) + 1
         renderer.render(view)
         return true
+    }
+
+    /** Whether the view from [other] is almost the same. */
+    private fun CameraAxes.isNear(other: CameraAxes): Boolean {
+        val moved = sqrt((0..2).sumOf { (eye[it] - other.eye[it]).let { d -> d * d } })
+        return moved < 1.5 && (0..2).sumOf { ahead[it] * other.ahead[it] } > 0.99
     }
 
     /**
@@ -469,6 +557,8 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         beams.destroy()
         surroundings?.destroy()
         mirror.destroy()
+        still.destroy()
+        engine.destroyTexture(noShadows)
         skybox?.let(engine::destroySkybox)
         skyLight?.let(engine::destroyIndirectLight)
         skyTexture?.let(engine::destroyTexture)
@@ -548,7 +638,10 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             .receiveShadows(layer != LIGHT_LAYER)
             .build(engine, entity)
         engine.transformManager.create(entity)
-        return Placed(entity, vertices, indices, part.center.takeIf { part.isSmall }, hypot(part.half[0], part.half[2]))
+        return Placed(
+            entity, vertices, indices, part.center.takeIf { part.isSmall }, hypot(part.half[0], part.half[2]),
+            if (layer and STILL_LAYER != 0) part.center to part.half else null,
+        )
     }
 
     private fun material(code: ByteBuffer): Material = Material.Builder().payload(code, code.remaining()).build(engine)
@@ -621,6 +714,12 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
 
         /** Lamplight and rain, which nothing mirrors. */
         const val LIGHT_LAYER = 4
+
+        /** What stands still and throws a painted shadow. */
+        const val STILL_LAYER = 8
+
+        /** Too faint to see. */
+        private const val FAINT_GLOW = 0.01f
         private const val DROPS = 1_400
 
         /** How fast rain falls, in m/s, and the size of the box it is drawn in. The material knows the box too. */
@@ -665,8 +764,8 @@ internal fun plainView(engine: Engine, scene: Scene, camera: Camera, width: Int,
         fogOptions = fog
     }
 
-internal fun depthTexture(engine: Engine, width: Int, height: Int): Texture = Texture.Builder()
+internal fun depthTexture(engine: Engine, width: Int, height: Int, readable: Boolean = false): Texture = Texture.Builder()
     .width(width).height(height).levels(1)
-    .usage(Texture.Usage.DEPTH_ATTACHMENT)
+    .usage(if (readable) Texture.Usage.DEPTH_ATTACHMENT or Texture.Usage.SAMPLEABLE else Texture.Usage.DEPTH_ATTACHMENT)
     .format(Texture.InternalFormat.DEPTH24)
     .build(engine)

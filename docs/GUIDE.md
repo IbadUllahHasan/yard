@@ -53,9 +53,9 @@ In the menus, move with the cross and pick with A. The sticks on the screen work
 - **Return home:** climbs over anything in the way, flies back to the pad and lands.
 - **Small map:** tap it to see the whole map from above, or the part with the gates and targets in a challenge. Tap again to fly on. The flight waits meanwhile.
 - **House button:** pauses the flight. Keep flying, start again, change the map or go to the main menu.
-- **Menu button:** pauses the flight and opens the settings.
+- **Menu button:** pauses the flight and opens the settings. Tap beside them to close them.
 
-**Light** in the menu switches between day, sunset and night, and **Weather** between clear, rain and fog. **Graphics** is on Auto, which drops the costly effects first when your phone gets slow. High keeps all of them, and Battery is the simplest picture.
+**Light** in the menu switches between day, sunset and night, and **Weather** between clear, rain and fog. **Graphics** is on Auto, which finds the best picture that your phone can keep smooth, and remembers it. High starts with everything on and only eases off when your phone struggles. Battery is the simplest picture. **Test this phone's speed** flies by itself for a minute and shows how fast your phone is.
 
 You can land on flat roofs, decks and gentle slopes. Hitting anything solid, a moving car or the water ends the flight. People step aside, but Yard tells you when you get too close.
 

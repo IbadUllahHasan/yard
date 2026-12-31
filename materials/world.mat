@@ -5,6 +5,7 @@
 material {
     name : World,
     shadingModel : lit,
+    customSurfaceShading : true,
     blending : opaque,
     requires : [ color, custom0 ],
     parameters : [
@@ -13,9 +14,19 @@ material {
         // The share of the windows with light in them. Lamps are off at 0.
         { type : float, name : lamps },
         // 1 when it rains.
-        { type : float, name : wet }
+        { type : float, name : wet },
+        // 0 leaves out what is dear and hard to see, for slow phones.
+        { type : float, name : detail },
+        // The shadows of all that stands still, as the sun sees the map. See StillShadows.
+        { type : sampler2d, name : still, format : float, precision : high },
+        { type : float4x4, name : toStill, precision : high },
+        // x is 1 when they are there, and y how many meters one dot of them covers. From z meters off they
+        // begin to take over from the live shadows, and from w meters on they are alone.
+        { type : float4, name : stillUse, precision : high },
+        // Where the drone is, and in w 1 when it is in the picture. Its shadow is drawn here.
+        { type : float4, name : craft, precision : high }
     ],
-    variables : [ finish ]
+    variables : [ finish, sunny ]
 }
 
 vertex {
@@ -31,6 +42,9 @@ vertex {
             float flutter = 0.18 * sin(time * 5.3 + phase * 7.0 + at.y * 1.9);
             material.worldPosition.xz += materialParams.wind.xy * finish.y * (bend + flutter);
         }
+        // A little off the surface and toward the light, or it would shade itself.
+        highp vec3 place = getUserWorldFromWorldMatrix()[3].xyz + material.worldPosition.xyz + material.worldNormal * materialParams.stillUse.y * 0.9;
+        material.sunny = materialParams.toStill * vec4(place, 1.0);
     }
 }
 
@@ -139,7 +153,8 @@ fragment {
             material.normal = normalize(vec3((fract(dice * 11.0) - 0.5) * 0.03 * glass, (fract(dice * 23.0) - 0.5) * 0.03 * glass, 1.0));
         }
         float away = length(getWorldPosition() - getWorldCameraPosition());
-        if (look == LEAVES) {
+        bool fancy = materialParams.detail > 0.0;
+        if (look == LEAVES && fancy && away < 126.0) {
             // Tufts of leaves that each catch the light their own way.
             float close = clamp(1.4 - away / 90.0, 0.0, 1.0);
             highp vec3 tuft = at * 4.2;
@@ -158,17 +173,17 @@ fragment {
             // Layers that dip a little, broken up by lumps of two sizes.
             float lump = speckle3(at * 0.35);
             float layer = speckle(vec2(at.y * 1.3 + lump * 1.6 + at.x * 0.05, 3.0));
-            float grit = speckle3(at * 2.6) * clamp(1.2 - away / 90.0, 0.0, 1.0);
+            float grit = fancy && away < 108.0 ? speckle3(at * 2.6) * clamp(1.2 - away / 90.0, 0.0, 1.0) : 0.0;
             color *= 0.62 + 0.34 * lump + 0.26 * layer + 0.24 * grit;
         } else if (look == LEAVES) {
             float tuft = speckle3(at * 3.1);
-            float leaf = speckle3(at * 11.0) * clamp(1.3 - away / 35.0, 0.0, 1.0);
+            float leaf = away < 45.5 ? speckle3(at * 11.0) * clamp(1.3 - away / 35.0, 0.0, 1.0) : 0.0;
             color *= 0.70 + 0.34 * tuft + 0.38 * leaf;
         } else if (finish.z > 0.0) {
             highp vec2 flat_ = at.xz;
             // Fine speckle would only shimmer from far off, so each size fades out in turn.
-            float fine = (speckle(flat_ * finish.w * 16.0) - 0.5) * clamp(1.0 - away / 30.0, 0.0, 1.0);
-            float middle = (speckle(flat_ * finish.w * 2.5) - 0.5) * clamp(1.0 - away / 140.0, 0.0, 1.0);
+            float fine = away < 30.0 ? (speckle(flat_ * finish.w * 16.0) - 0.5) * (1.0 - away / 30.0) : 0.0;
+            float middle = away < 140.0 ? (speckle(flat_ * finish.w * 2.5) - 0.5) * (1.0 - away / 140.0) : 0.0;
             float broad = speckle(flat_ * 0.045) - 0.5;
             color *= 1.0 + finish.z * (1.1 * fine + 0.8 * middle + 0.7 * broad);
             if (look == GRASS && away < 24.0) {
@@ -220,8 +235,8 @@ fragment {
             vec3 sight = -getWorldViewVector();
             vec3 into = vec3(dot(sight, along) / 3.6, sight.y / 3.4, max(-dot(sight, out_), 0.02) / 4.5);
             float clear_ = 1.0 - smoothstep(0.25, 0.9, dots);
-            vec3 inside = room(vec2(face.x / 3.6, at.y / 3.4), into, cell, dice);
-            inside = mix(vec3(0.34, 0.32, 0.30), inside, clear_);
+            vec3 inside = vec3(0.34, 0.32, 0.30);
+            if (clear_ > 0.0) inside = mix(inside, room(vec2(face.x / 3.6, at.y / 3.4), into, cell, dice), clear_);
             // By day a room is far darker than the street.
             vec3 tinted = look == PANE ? color : vec3(0.107, 0.212, 0.305);
             vec3 pane = mix(tinted, inside * vec3(0.55, 0.68, 0.72), 0.75) * 0.32;
@@ -253,5 +268,58 @@ fragment {
         material.reflectance = 0.5 + 0.4 * glass;
         // Alpha 0 means that this is as bright on the screen as it says.
         material.emissive = vec4(glow, 0.0);
+    }
+
+    // 1 where the sun reaches past all that stands still. The edge is as soft as one dot of the picture.
+    float sunReaches() {
+        if (materialParams.stillUse.x < 0.5) return 1.0;
+        highp vec3 p = variable_sunny.xyz;
+        if (any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0)))) return 1.0;
+        highp vec2 size = vec2(textureSize(materialParams_still, 0));
+        highp vec2 spot = p.xy * size - 0.5;
+        highp vec2 low = floor(spot);
+        highp vec2 part = spot - low;
+        // An empty dot is 0, and nothing is farther off than that.
+        highp float from = max(p.z + 0.0004, 1e-5);
+        ivec2 at = ivec2(low);
+        ivec2 last = ivec2(size) - 1;
+        float a = step(texelFetch(materialParams_still, clamp(at, ivec2(0), last), 0).r, from);
+        float b = step(texelFetch(materialParams_still, clamp(at + ivec2(1, 0), ivec2(0), last), 0).r, from);
+        float c = step(texelFetch(materialParams_still, clamp(at + ivec2(0, 1), ivec2(0), last), 0).r, from);
+        float d = step(texelFetch(materialParams_still, clamp(at + ivec2(1, 1), ivec2(0), last), 0).r, from);
+        return smoothstep(0.0, 1.0, mix(mix(a, b, part.x), mix(c, d, part.x), part.y));
+    }
+
+    // Filament's own light on a rough or shiny surface, with the painted shadows added.
+    vec3 surfaceShading(const MaterialInputs inputs, const ShadingData shading, const LightData light) {
+        if (light.NdotL <= 0.0) return vec3(0.0);
+        float open = light.visibility;
+#if defined(VARIANT_HAS_SHADOWING)
+        float away = length(getWorldPosition() - getWorldCameraPosition());
+        float far = clamp((away - materialParams.stillUse.z) / (materialParams.stillUse.w - materialParams.stillUse.z), 0.0, 1.0);
+        if (far > 0.0) open = mix(open, sunReaches(), far);
+#else
+        open *= sunReaches();
+#endif
+        if (materialParams.craft.w > 0.0) {
+            // How far the line from here to the sun passes the drone.
+            highp vec3 to = materialParams.craft.xyz - getUserWorldPosition();
+            highp float along = dot(to, light.l);
+            if (along > 0.02) open *= mix(0.25, 1.0, smoothstep(0.08, 0.24 + along * 0.012, length(to - light.l * along)));
+        }
+        if (open <= 0.0) return vec3(0.0);
+        vec3 view = getWorldViewVector();
+        vec3 normal = getWorldNormalVector();
+        vec3 half_ = normalize(view + light.l);
+        float NoH = clamp(dot(normal, half_), 0.0, 1.0);
+        float LoH = clamp(dot(light.l, half_), 0.0, 1.0);
+        float NoV = max(getNdotV(), 1e-4);
+        vec3 off = cross(normal, half_);
+        float a = NoH * shading.roughness;
+        float k = min(shading.roughness / (dot(off, off) + a * a), 453.5);
+        float seen = 0.5 / max(mix(2.0 * light.NdotL * NoV, light.NdotL + NoV, shading.roughness), 1e-4);
+        vec3 glance = shading.f0 + (1.0 - shading.f0) * pow(1.0 - LoH, 5.0);
+        vec3 color = shading.diffuseColor * 0.318310 + k * (k * 0.318310) * seen * glance;
+        return color * light.colorIntensity.rgb * (light.colorIntensity.w * light.attenuation * light.NdotL * open);
     }
 }

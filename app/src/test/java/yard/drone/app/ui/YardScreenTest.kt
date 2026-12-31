@@ -196,14 +196,11 @@ class YardScreenTest {
         assertTrue(leftHudPadding(988) < leftHudPadding(700))
         assertTrue(TopHudPadding < 12.dp)
         assertEquals("3.0", APP_VERSION)
-        assertTrue(ScreenChangelog.size >= 8)
-        assertTrue(ScreenChangelog.none { it.contains('\n') || it.length > 120 })
-        assertTrue(ScreenChangelog.any { it.contains("was 1.2") && it.contains("now 1.3, grey at the bottom") && it.contains("tap opens") })
-        assertTrue(ScreenChangelog.none { it.contains("The version is 1.1") })
-        assertEquals(
-            "The screen had these checklist lines apart. They are now together.",
-            ScreenChangelog.last(),
-        )
+        assertEquals("the newest version is first", APP_VERSION, Releases.first().version)
+        for (group in Releases.flatMap { it.groups }) {
+            assertTrue(group.title, group.lines.size in 1..6)
+            assertTrue(group.title, group.lines.all { it.length <= 90 && it.endsWith(".") })
+        }
         assertEquals(320, sidebarEnterOffsetPx(320))
         assertTrue(sidebarEnterOffsetPx(180) > 0)
         assertEquals(0, sidebarEnterOffsetPx(0))

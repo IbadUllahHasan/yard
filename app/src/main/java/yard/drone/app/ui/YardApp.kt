@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -111,7 +113,7 @@ internal fun sidebarWidth(screenWidth: Dp): Dp {
     return if (fraction < SidebarMaxWidth) fraction else SidebarMaxWidth
 }
 
-/** Grey at the bottom of the sidebar. Goes up by 0.1 on every apk. */
+/** Grey at the bottom of the sidebar. A tap on it opens [Releases]. */
 internal const val APP_VERSION = "3.0"
 
 /** Landscape width, in dp, of a wide phone such as an S23 Ultra. */
@@ -119,64 +121,14 @@ internal const val WIDE_PHONE_WIDTH_DP = 800
 
 private const val NEAR_PAD_METERS = 3f
 
+/** m/s, so that trees and water move in the speed test. */
+private const val TEST_WIND = 4f
+
 /** The top readout sits in the space the status bar used to take. */
 internal val TopHudPadding = 4.dp
 
 /** Half the minimap's world window. Farther than this, a mark sits on the edge. */
 internal const val MINIMAP_HALF_METERS = 36f
-
-internal val ScreenChangelog = listOf(
-    "The city ended after a few blocks. It is now a kilometer across, with a river, bridges and towers.",
-    "Nothing moved. Cars, buses, people, birds and boats are now on their way, and cars can be hit.",
-    "It was always dry and clear. Weather now brings rain or fog, and Light has a night with street lights.",
-    "Every flight was the same. Daily is a new course each day, the same for everyone, with a score to share.",
-    "You raced alone. Your best race now flies along in blue, and each gate shows how far ahead you are.",
-    "Nothing ever went wrong. Emergencies now practise a lost signal, a gust, a battery fault and no GPS.",
-    "Only a DJI remote could fly. Xbox, PlayStation and most other gamepads now do too, by Bluetooth or cable.",
-    "Buttons were fixed. The controller page now lets you choose what each button and each stick does.",
-    "Nobody knew which controllers work. The same page tests yours, and makes a report that you can share.",
-    "The house at the top left did nothing. It now pauses the flight and asks what is next.",
-    "Your best views were lost. The shutter now saves photos and videos in your gallery, without the sticks.",
-    "Smooth filming was hard. Auto now flies a circle, a pull away, a rocket or a spiral, and films it.",
-    "The camera had one lens. The button beside the shutter now zooms to 2 and 4 times.",
-    "It was always noon. Light in the settings now brings the sunset, with lit windows and street lights.",
-    "Water was a flat blue. It now mirrors the hills, the boats and the sky, and glitters toward the sun.",
-    "Houses were plain boxes. They now have bricks, tiles, rooms behind the glass, shops and balconies.",
-    "Nobody showed you how to fly. Flight school has a first flight, six lessons, and jobs that your stars open.",
-    "The small map showed only what was near. Tap it to see the whole map from above, and where you are.",
-    "Park and Block were small. Lake, City and Coast take their place, with hills, water and roofs to land on.",
-    "There was nothing to aim for. Gate races and precision landings now keep your best result on each map.",
-    "Flying was silent. The motors and the wind now sound, and a low battery beeps. Sound has a setting.",
-    "A hit froze the picture. The drone now drops to the ground before the summary comes up.",
-    "The view was always from the drone. View in the settings can now put it behind the drone.",
-    "The app opened in mid-air. It now has a welcome screen, a map choice and a Start button.",
-    "Flights began above the pad. They now begin on it: tap Take off, or push the left stick up.",
-    "Landing did nothing. The motors now stop, and a summary shows the flight's time, distance and more.",
-    "The battery never ran down. It now lasts up to 31 minutes, warns when low and brings the drone home.",
-    "Only the remote could tilt the camera. The slider on the right edge now does it too.",
-    "The drone flew on behind the settings. Opening them now pauses the flight.",
-    "The maps were flat drawings. They are now in 3D, with sunlight, shadows, haze and clouds.",
-    "The yard was small. A neighbourhood with streets, houses, gardens and a power line takes its place.",
-    "Trees stood still in the wind. They now sway with it.",
-    "Graphics is a new setting. Auto keeps the flight smooth, and Battery makes the phone last longer.",
-    "The drone drifted as if there were wind. In calm air it now holds still.",
-    "The drone backed up after a stop. It now comes to rest where it stops.",
-    "Wind had no sign on the screen. Breeze and Gusty now show an arrow and a speed at the top.",
-    "Settings had 48 sliders. They are now a short list, and old slider values are cleared.",
-    "Settings were on the picture. They now slide in from the right with the flight picture still visible and no grey cover.",
-    "Connect was in a bar. It is Not connected in red, or Connected in the Live green.",
-    "A live link used to drop at once. It now asks before it drops.",
-    "The version was 1.2. It is now 1.3, grey at the bottom, and a tap opens this list.",
-    "The status and navigation bars were on screen. They are hidden, and the top readout sits higher.",
-    "The phone could leave landscape. It stays landscape.",
-    "The left readout had a wide gap on a wide phone. It sits further left.",
-    "Joystick logic was open. It starts collapsed.",
-    "The map arrow could leave the map. Aircraft and pad stay inside, with a short arrow out.",
-    "The function button did not open settings. It now opens and closes them.",
-    "Aircraft power did not reset. One camera-mode press now resets.",
-    "Joystick logic had no arrow; it now has a dropdown arrow.",
-    "The screen had these checklist lines apart. They are now together.",
-)
 
 internal const val CableHint =
     "Bottom USB-C, data cable, phone as host. Leave the clamp cable unplugged."
@@ -197,7 +149,21 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         var pictureHeight by remember { mutableIntStateOf(0) }
         fun above() = viewFromAbove(model.map, model.aircraft, max(pictureWidth, 1).toFloat(), max(pictureHeight, 1).toFloat(),
             model.goals().ifEmpty { listOfNotNull(model.goal()) })
-        val picture = rememberFlightScene(model.map, model.lightNow, model.weatherNow, model.graphics, model.course, model.activity, model.mission, model.nextGoal)
+        val speed = model.speedRun
+        // The speed test is the same on every phone: by day, in clear air, and with nothing to fly to.
+        val picture = rememberFlightScene(
+            speed?.map ?: model.map, if (speed != null) Daylight.DAY else model.lightNow, if (speed != null) Weather.CLEAR else model.weatherNow, model.graphics,
+            model.course, if (speed != null) Activity.FREE else model.activity, model.mission, model.nextGoal, model.batteryTrial,
+        )
+        LaunchedEffect(picture, speed?.level) { picture?.force(speed?.level?.sharpness) }
+        LaunchedEffect(picture, picture?.now) { model.pictureNow = picture?.now }
+        DisposableEffect(picture) {
+            picture?.onPicture = { gapMs ->
+                val run = model.speedRun
+                if (run != null && picture?.shownMap == run.map) model.onTestPicture(gapMs, picture.painter.chipMs())
+            }
+            onDispose { picture?.onPicture = null }
+        }
         LaunchedEffect(picture) {
             while (isActive) {
                 withFrameNanos { frame ->
@@ -205,6 +171,14 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
                         model.frame((frame - lastFrame) / 1_000_000_000f)
                     }
                     lastFrame = frame
+                    val test = model.speedRun
+                    if (test != null) {
+                        val eye = tourView(test.map, frame)
+                        val seconds = frame / 1_000_000L % 600_000L / 1000f
+                        val life = Life.of(test.map, Activity.FREE).poses(seconds, Spot(eye.x, eye.y, eye.z), null)
+                        picture?.draw(frame, eye, pictureWidth, TEST_WIND, 45f, life = life)
+                        return@withFrameNanos
+                    }
                     val flying = model.screen == Screen.FLIGHT
                     val eye = if (model.mapOpen) above() else if (flying) model.eye else tourView(model.map, frame)
                     // From its own camera the drone is not in the picture.
@@ -228,6 +202,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         LaunchedEffect(model.audible) { if (model.audible) playFlight(model.sound) }
         BackHandler(enabled = model.screen != Screen.WELCOME) {
             when {
+                model.testingSpeed -> model.closeSpeedTest()
                 model.controllerOpen -> model.closeController()
                 model.screen == Screen.CHOOSE -> model.openWelcome()
                 model.mapOpen -> model.toggleMap()
@@ -247,7 +222,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         // On the other screens this stays empty, and only measures how wide the picture is.
         Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { pictureWidth = it.width; pictureHeight = it.height }) {
-                if (model.screen != Screen.FLIGHT) return@Box
+                if (model.screen != Screen.FLIGHT || model.testingSpeed) return@Box
                 if (model.mapOpen) {
                     BigMap(model, above())
                     return@Box
@@ -283,8 +258,16 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
                         if (arrow != null) drawHomeArrow(arrow)
                     }
                 }
-                FlightHud(model = model, world = world)
+                FlightHud(model = model, world = world, onConnect = {
+                    model.onReconnect()
+                    onConnect()
+                })
                 if (model.homeMenu) HomeMenu(model)
+                // Over the buttons, so that this tap does nothing but close the settings.
+                if (model.sidebarOpen) {
+                    val taps = remember { MutableInteractionSource() }
+                    Box(Modifier.fillMaxSize().clickable(taps, indication = null, onClickLabel = "Close the settings", onClick = model::closeSidebar))
+                }
             }
             AnimatedVisibility(
                 visible = model.sidebarOpen,
@@ -306,6 +289,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         }
         }
         if (model.controllerOpen) ControllerScreen(model)
+        SpeedTestScreen(model)
         if (confirmDisconnect) {
             DisconnectDialog(
                 onDisconnect = {
@@ -316,7 +300,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
             )
         }
         if (showChangelog) {
-            ChangelogDialog(onClose = { showChangelog = false })
+            ChangesDialog(onClose = { showChangelog = false })
         }
     }
 }
@@ -339,6 +323,7 @@ private fun DrawScope.drawCrosshair() {
 private fun FlightHud(
     model: YardViewModel,
     world: BuiltWorld,
+    onConnect: () -> Unit,
 ) {
     val craft = model.aircraft
     val sticks = model.sticksOnScreen()
@@ -369,6 +354,17 @@ private fun FlightHud(
                     .widthIn(max = if (screenWidth >= WIDE_PHONE_WIDTH_DP) 240.dp else 180.dp)
                     .background(if (padName != null) LiveGreen else statusPillColor(model.phase, model.pace), RoundedCornerShape(4.dp))
                     .clickable { model.toggleSidebar() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+            if (!model.sidebarOpen && model.missesRemote) Text(
+                "Reconnect",
+                color = Ink,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .background(Color.White, RoundedCornerShape(4.dp))
+                    .clickable(onClick = onConnect)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
             Row(
@@ -854,22 +850,6 @@ private fun DisconnectDialog(onDisconnect: () -> Unit, onCancel: () -> Unit) {
         text = { Text("Stop reading the remote?") },
         confirmButton = { Button(onClick = onDisconnect) { Text("Disconnect") } },
         dismissButton = { Button(onClick = onCancel) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun ChangelogDialog(onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(APP_VERSION) },
-        text = {
-            Column {
-                ScreenChangelog.forEach { line ->
-                    Text(line, modifier = Modifier.padding(bottom = 8.dp))
-                }
-            }
-        },
-        confirmButton = { Button(onClick = onClose) { Text("Close") } },
     )
 }
 

@@ -104,8 +104,114 @@ class FlightSceneTest {
         val auto = AutoSharpness()
         val seen = ArrayList<Sharpness>()
         repeat(600) { if (auto.frame(33.4f)) seen += auto.now }
+        // Two in a row come late at 60 a second. At an even 30 the same phone is on time, so it stays there.
+        val even = AutoSharpness.STEPS.indexOfFirst { it.fps == 30 }
+        assertEquals(AutoSharpness.STEPS.subList(1, even + 1), seen)
+        repeat(1_200) { if (auto.frame(60f)) seen += auto.now }
         assertEquals(AutoSharpness.STEPS.drop(1), seen)
-        assertFalse(auto.now.shadows)
+    }
+
+    @Test
+    fun highGivesUpFramesBeforeItGivesUpItsLooks() {
+        val high = AutoSharpness(AutoSharpness.HIGH_STEPS)
+        repeat(3_000) { high.frame(33.4f) }
+        assertEquals(30, high.now.fps)
+        assertTrue(high.now.liveShadows && high.now.effects >= Effects.MANY && high.now.scale == 1f)
+    }
+
+    @Test
+    fun aPhoneStartsWhereItWasTheLastTime() {
+        val last = AutoSharpness(start = 5)
+        assertEquals(AutoSharpness.STEPS[5], last.now)
+        repeat(600) { assertFalse("no new try in the first 20 seconds", last.frame(33.4f)) }
+        assertEquals("a number from another version", AutoSharpness.STEPS.last(), AutoSharpness(start = 99).now)
+    }
+
+    @Test
+    fun loadingAMapIsNotHeldAgainstThePhone() {
+        val auto = AutoSharpness()
+        repeat(20) {
+            auto.frame(3_000f)
+            repeat(10) { assertFalse(auto.frame(120f)) }
+        }
+        assertEquals(AutoSharpness.STEPS.first(), auto.now)
+    }
+
+    @Test
+    fun aVerySharpScreenIsDrawnWithFewerLines() {
+        assertEquals(PictureSize(2340, 1080), drawnSize(2340, 1080))
+        assertEquals(PictureSize(2316, 1080), drawnSize(3088, 1440))
+        assertEquals("not worth a change", PictureSize(2400, 1176), drawnSize(2400, 1176))
+    }
+
+    @Test
+    fun aGustSpeedsTheWaterUpAndNeverMovesItAtOnce() {
+        val calm = WaterDrift()
+        // Ten minutes in a light wind, and then a gust.
+        repeat(36_000) { calm.step(1f / 60f, 0.3f, 0f) }
+        val before = List(6) { calm.offset(it) }
+        assertTrue(before.all { it in 0f..1024f })
+        calm.step(1f / 60f, 1.2f, 0.4f)
+        for (i in 0..5) {
+            val moved = abs(calm.offset(i) - before[i]).let { minOf(it, 1024f - it) }
+            assertTrue("ripple $i moved $moved", moved < 0.05f)
+        }
+        assertTrue("waves take a moment to rise", calm.blow < 0.35f)
+        repeat(1_200) { calm.step(1f / 60f, 1.2f, 0f) }
+        assertEquals(1.2f, calm.blow, 0.02f)
+    }
+
+    @Test
+    fun aGustBendsTheRainAndDoesNotMoveIt() {
+        val box = doubleArrayOf(26.0, 16.0, 26.0)
+        val rain = RainFall(box)
+        repeat(36_000) { rain.step(1f / 60f, doubleArrayOf(2.0, -9.0, 0.0)) }
+        val eye = doubleArrayOf(3.0, 10.0, -4.0)
+        val before = rain.seenFrom(eye)
+        rain.step(1f / 60f, doubleArrayOf(12.0, -9.0, 5.0))
+        val after = rain.seenFrom(eye)
+        for (i in 0..2) assertTrue(abs(after[i] - before[i]).let { minOf(it, box[i].toFloat() - it) } < 0.25f)
+    }
+
+    @Test
+    fun thePaintedShadowsCoverEachMapFinelyEnough() {
+        for (map in FlightMap.entries) for (light in Daylight.entries) {
+            val sun = airOf(light, Weather.CLEAR).sun
+            val boxes = stillBoxes(meshParts(builtWorld(map)).filter { it.castsShadow }.map { it.center to it.half })
+            val frame = SunFrame.around(sun, boxes)
+            assertTrue("$map $light ${frame.width} x ${frame.height}", maxOf(frame.width, frame.height) < 1_700.0)
+            val matrix = frame.toPicture()
+            val camera = frame.camera()
+            for ((at, half) in boxes) {
+                val p = DoubleArray(3) { at[it].toDouble() + half[it] }
+                val seen = DoubleArray(3) { row -> (0..2).sumOf { matrix[it * 4 + row] * p[it] } + matrix[12 + row] }
+                assertTrue("$map $light ${seen.toList()}", seen.all { it in 0.0..1.0 })
+                // The camera that paints them sees the same place at the same spot.
+                val d = DoubleArray(3) { p[it] - camera[12 + it] }
+                val local = DoubleArray(3) { c -> (0..2).sumOf { camera[c * 4 + it] * d[it] } }
+                assertEquals(local[0] / frame.width + 0.5, seen[0], 1e-3)
+                assertEquals(local[1] / frame.height + 0.5, seen[1], 1e-3)
+                assertEquals(1.0 + local[2] / frame.depth, seen[2], 1e-3)
+            }
+        }
+    }
+
+    @Test
+    fun theSpeedTestTakesAboutAMinuteAndSaysWhatItFound() {
+        val run = SpeedRun()
+        var ms = 0f
+        while (!run.done) {
+            val gap = if (run.level == SpeedLevel.FULL) 33.3f else 16.7f
+            ms += gap
+            run.frame(gap, 9f)
+        }
+        assertTrue("$ms", ms in 45_000f..65_000f)
+        assertEquals(6, run.results.size)
+        assertEquals(60f, run.results.first().fps, 1f)
+        assertEquals(30f, run.results.last().slowest, 1f)
+        assertEquals("Auto suits this phone best. It will look almost like High.", speedAdvice(run.results))
+        val report = speedReport(run.results, "3.0", "Maker Model", "14", "2340 x 1080, 60 Hz", "none")
+        assertTrue(report, report.contains("City, Full: 30 (30), graphics 9.0 ms"))
     }
 
     @Test
@@ -161,6 +267,7 @@ class FlightSceneTest {
         val lens = WaterMirror.lens(2.0)
         val under = WaterMirror.mirrored(model, level)
         val cut = WaterMirror.cutAt(lens, under, level)
+        val toMirror = WaterMirror.seenBy(lens, under)
         fun seen(projection: DoubleArray, camera: DoubleArray, p: DoubleArray): DoubleArray {
             val d = DoubleArray(3) { p[it] - camera[12 + it] }
             val local = DoubleArray(4) { c -> if (c == 3) 1.0 else (0..2).sumOf { camera[c * 4 + it] * d[it] } }
@@ -172,6 +279,11 @@ class FlightSceneTest {
             val mirrored = seen(cut, under, doubleArrayOf(x, level, z))
             assertEquals(real[0], mirrored[0], 1e-6)
             assertEquals(real[1], mirrored[1], 1e-6)
+            // The water finds itself there too.
+            val p = doubleArrayOf(x, level, z, 1.0)
+            val spot = DoubleArray(4) { row -> (0..3).sumOf { toMirror[it * 4 + row] * p[it] } }
+            assertEquals(real[0], spot[0] / spot[3], 1e-4)
+            assertEquals(real[1], spot[1] / spot[3], 1e-4)
             // What is above the water is drawn, and what is below is cut off.
             assertTrue(seen(cut, under, doubleArrayOf(x, level + 2.0, z))[2] > -1.0)
             assertTrue(seen(cut, under, doubleArrayOf(x, level - 0.5, z))[2] < -1.0)

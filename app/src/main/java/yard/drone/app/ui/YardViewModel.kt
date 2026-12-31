@@ -308,6 +308,19 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         private set
     internal var graphics by mutableStateOf(Graphics.AUTO)
         private set
+
+    /** Only in the test app, and forgotten when it closes. */
+    internal var batteryTrial by mutableStateOf(BatteryTrial.FIX)
+    val isTestApp: Boolean = app.packageName?.contains(".trial") == true
+
+    /** What the picture is now, for the settings. */
+    internal var pictureNow by mutableStateOf<Sharpness?>(null)
+
+    /** The speed test while it runs, and what it found. */
+    internal var speedRun by mutableStateOf<SpeedRun?>(null)
+        private set
+    internal var speedResults by mutableStateOf<List<SpeedResult>?>(null)
+        private set
     internal var light by mutableStateOf(Daylight.DAY)
         private set
     internal var weather by mutableStateOf(Weather.CLEAR)
@@ -328,9 +341,11 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     val propSpeed: Float
         get() = if (simulator.motorsOn && simulator.crash == null) (simulator.state.rpm / physicsParams.get(ParamId.HOVER_RPM)).toFloat() else 0f
 
-    /** The settings, the big map, the house menu and the controller page hold the flight still. */
+    /** The settings, the big map, the house menu, the controller page and the speed test hold the flight still. */
     val paused: Boolean
-        get() = sidebarOpen || mapOpen || homeMenu || controllerOpen
+        get() = sidebarOpen || mapOpen || homeMenu || controllerOpen || testingSpeed
+    val testingSpeed: Boolean
+        get() = speedRun != null || speedResults != null
 
     /** The wind that blows now. */
     val windNow: Wind
@@ -361,7 +376,27 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     val remoteDriving: Boolean
         get() = pace == Pace.LIVE || pace == Pace.SLOW
 
+    /** Whether a DJI remote has flown Yard on this phone. Others need no button for one. */
+    private var hadRemote by mutableStateOf(prefs.getBoolean(HAD_REMOTE, false))
+
+    /** A pilot with a remote, and it is not there. Yard keeps looking by itself, but a button feels better. */
+    val missesRemote: Boolean
+        get() = hadRemote && phase !is LinkPhase.Connected && controller.pad == null
+
+    fun onReconnect() = say(
+        when {
+            controller.cable.isEmpty() -> "Your phone sees no remote. Is it on, and is the cable in its bottom port?"
+            else -> "Connecting to the remote."
+        },
+    )
+
     fun onLink(next: LinkPhase, axes: Axes, atMs: Long) {
+        if (next is LinkPhase.Connected && phase !is LinkPhase.Connected) {
+            // What was said about the missing remote is over.
+            if (hadRemote) notice = null
+            hadRemote = true
+            prefs.edit().putBoolean(HAD_REMOTE, true).apply()
+        }
         phase = next
         if (next is LinkPhase.NoDevice) controller.meet(null)
         if (next is LinkPhase.Connected && atMs > 0L) {
@@ -959,6 +994,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     /** The app went out of sight, so a drone in the air has to wait. */
     fun onHidden() {
         onScreen = false
+        if (speedRun != null) closeSpeedTest()
         controller.rest()
         stopFilm()
         if (screen == Screen.FLIGHT && stage != Stage.PARKED && !paused) openSidebar()
@@ -1023,6 +1059,27 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         save("graphics", next)
     }
 
+    fun startSpeedTest() {
+        sidebarOpen = false
+        speedResults = null
+        speedRun = SpeedRun()
+    }
+
+    internal fun onTestPicture(gapMs: Float, chipMs: Float?) {
+        val run = speedRun ?: return
+        run.frame(gapMs, chipMs)
+        if (!run.done) return
+        speedResults = run.results
+        speedRun = null
+    }
+
+    /** Back to the settings, where the test began, so that a flight does not go on by itself. */
+    fun closeSpeedTest() {
+        speedRun = null
+        speedResults = null
+        if (screen == Screen.FLIGHT) openSidebar()
+    }
+
     internal fun selectLight(next: Daylight) {
         light = next
         save("light", next)
@@ -1071,11 +1128,11 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onRemoteFunction() {
-        if (screen == Screen.FLIGHT && !controllerOpen) toggleSidebar()
+        if (screen == Screen.FLIGHT && !controllerOpen && !testingSpeed) toggleSidebar()
     }
 
     fun onRemoteCameraMode() {
-        if (screen == Screen.FLIGHT && !controllerOpen) reset()
+        if (screen == Screen.FLIGHT && !controllerOpen && !testingSpeed) reset()
     }
 
     /** One of the remote's other buttons went down. The pilot picks what they do. */
@@ -1113,6 +1170,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     /** The button that opened a menu closes it again. All others do nothing here while a menu is open. */
     private fun act(job: PadJob?): Boolean {
         if (screen != Screen.FLIGHT) return false
+        if (testingSpeed) return true
         if (paused) {
             when {
                 homeMenu && job == PadJob.MENU -> closeHomeMenu()
@@ -1420,6 +1478,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         /** Nothing that drives or sails reaches higher than this. */
         private const val TRAFFIC_HEIGHT = 9f
         private const val PILOT = "pilot"
+        private const val HAD_REMOTE = "had_remote"
         private const val KNOWS_PILOT = "knows_pilot"
         private const val LONGEST = Progress.LONGEST
         const val MAX_NAME = 20

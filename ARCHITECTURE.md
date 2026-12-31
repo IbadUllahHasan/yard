@@ -18,9 +18,15 @@ A map is a `BuiltWorld`: flat pieces from `WorldBuilder`, obstacles, and minimap
 
 The scene is right-handed, so its z is the map's z the other way around. `cameraAxes` and `meshParts` are the only places that turn it.
 
-`Daylight` holds the sun, sky and lamps of a time of day. When a map or the light changes, `ScenePainter` takes one small picture all around the pad, and glass and paint mirror that. `WaterMirror` draws the scene a second time in each frame, from as far below the water as the camera is above it, and the water shows that picture where it lies.
+`Daylight` holds the sun, sky and lamps of a time of day. When a map or the light changes, `ScenePainter` takes one small picture all around the pad, and glass and paint mirror that. `WaterMirror` draws the scene a second time, from as far below the water as the camera is above it, and the water shows that picture where it lies. Except in the best picture it does so only every other frame. The water finds itself in the mirror with the matrix from when that was painted, so an older one still fits while the drone turns.
 
-`Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto. It drops the `Effects` that cost the most, lowers the resolution in steps, then drops the shadows, and tries the way back up when the picture has been smooth for a while.
+`StillShadows` paints the shadows of everything that stands still once, seen from the sun, when the map or the light changes. `world.mat` looks them up, so they cost almost nothing in a frame, and every phone has them. Shadows that are drawn anew in each frame are only added close to the camera, for cars and people, and only when `Sharpness.liveShadows` is on. That is why `world.mat` works out the sunlight itself, in `surfaceShading`. The drone has a round shadow of its own in there too.
+
+`WaterDrift` and `RainFall` add up how far the wind has carried the ripples and the rain. The materials get that sum and never a wind times a clock, because then each gust would move all of the water at once.
+
+`Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto and in High, and goes down a list of `Sharpness` steps, each less work than the one before. The last ones draw an even 30 pictures a second. It tries the way back up when the picture has been smooth for a while, and `FlightScene` keeps the step for the next start. `FlightScene` never draws more than 1080 lines, and the screen makes them fit.
+
+`SpeedRun` is the speed test in the settings. It flies over two maps in three fixed pictures and counts frames. In the test app (`-PyardTrial`), Battery has a switch, `BatteryTrial`, to look for the cause of the static that the first 3.0 showed.
 
 `Air` is a `Daylight` with a `Weather` over it. Rain is one mesh of streaks in a box that travels with the camera (`rain.mat`), and the pools of light under street lamps and in front of cars only add to what is below them (`glow.mat`).
 

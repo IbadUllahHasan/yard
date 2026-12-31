@@ -100,6 +100,18 @@ Yard has no internet access. A file can go wherever the pilot keeps things, and 
 
 Filament has no ray tracing, and phones that could do it are few. Lakes and the sea are level, so a second picture from below the surface is exact, and only maps with water pay for it. Glass mirrors one picture taken over the pad. That is wrong up close and looks right from a drone.
 
+## Shadows that stand still are painted once
+
+The maps are light. What made them slow was drawing them up to six times for one picture: four times for the shadows and once for the water. Nearly everything that throws a shadow never moves, so its shadow is painted when the map loads. One dot of it covers up to 80 cm, which looks soft, so better phones still draw sharp ones close to the camera.
+
+## An even 30 before an uneven 45
+
+A slow phone gets every second picture of the screen, always at the same distance in time. That looks smoother than more pictures that come unevenly, and it leaves time for shadows and the water's mirror.
+
+## A glow that nobody sees
+
+On Battery, 3.0 showed static on a Galaxy S23 Ultra. Only there, and in the lowest steps of Auto, was the glow off, and then Filament finishes the picture on another path that reads back from the screen while it draws ([a similar report](https://github.com/google/filament/issues/7794)). So a glow too faint to see stays on. This is the likely cause and not a proven one.
+
 ## Rooms are drawn by the material
 
 Behind each pane the material works out a box of a room along the line of sight. It costs no triangles, and the lights in it can come on at sunset.

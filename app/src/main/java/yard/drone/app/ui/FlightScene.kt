@@ -97,7 +97,28 @@ internal class FlightScene private constructor(context: Context, private val eng
     private var swapChain: SwapChain? = null
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var graphics: Graphics? = null
-    private val auto = AutoSharpness()
+    private var batteryTrial = BatteryTrial.FIX
+
+    /** For the speed test, whatever the pilot has chosen. */
+    private var forced: Sharpness? = null
+
+    /** Where Auto and High were the last time, so that they do not start with a struggle. */
+    private val memory = context.getSharedPreferences("picture", Context.MODE_PRIVATE)
+    private val auto = AutoSharpness(AutoSharpness.STEPS, memory.getInt(AUTO_STEP, 0))
+    private val high = AutoSharpness(AutoSharpness.HIGH_STEPS, memory.getInt(HIGH_STEP, 0))
+
+    /** How the picture is drawn now. */
+    var now by mutableStateOf(auto.now)
+        private set
+
+    /** The map that is on the screen, or null before the first one. */
+    var shownMap: FlightMap? = null
+
+    /** Hears how many milliseconds went by between two pictures. */
+    var onPicture: ((Float) -> Unit)? = null
+    private var bufferWidth = 0
+    private var bufferHeight = 0
+    private var wantedSize = PictureSize(0, 0)
     private var lastNanos = 0L
     private var firstNanos = 0L
     private var filmChain: SwapChain? = null
@@ -121,7 +142,10 @@ internal class FlightScene private constructor(context: Context, private val eng
                 engine.flushAndWait()
             }
 
-            override fun onResized(width: Int, height: Int) = Unit
+            override fun onResized(width: Int, height: Int) {
+                bufferWidth = width
+                bufferHeight = height
+            }
         }
         uiHelper.attachTo(surface)
         select(Graphics.AUTO)
@@ -133,13 +157,37 @@ internal class FlightScene private constructor(context: Context, private val eng
         apply()
     }
 
-    private fun apply() = painter.use(
-        when (graphics) {
-            Graphics.HIGH -> Sharpness(1f, shadows = true, Effects.ALL)
-            Graphics.BATTERY -> Sharpness(BATTERY_SCALE, shadows = false, Effects.NONE)
+    fun select(next: BatteryTrial) {
+        if (next == batteryTrial) return
+        batteryTrial = next
+        apply()
+    }
+
+    /** Null goes back to what the pilot has chosen. */
+    fun force(next: Sharpness?) {
+        if (next == forced) return
+        forced = next
+        apply()
+    }
+
+    private fun apply() {
+        now = forced ?: when (graphics) {
+            Graphics.HIGH -> high.now
+            Graphics.BATTERY -> batteryTrial.sharpness
             else -> auto.now
-        },
-    )
+        }
+        painter.use(now)
+        lastNanos = 0L
+    }
+
+    /** Lets Auto and High find the picture that this phone can keep up with. */
+    private fun watch(gapMs: Float) {
+        if (forced != null || graphics == Graphics.BATTERY) return
+        val (keeper, name) = if (graphics == Graphics.HIGH) high to HIGH_STEP else auto to AUTO_STEP
+        if (!keeper.frame(gapMs)) return
+        memory.edit().putInt(name, keeper.step).apply()
+        apply()
+    }
 
     /**
      * Draws one picture. [pictureWidth] is how much of the surface, from the left, the open settings
@@ -163,13 +211,19 @@ internal class FlightScene private constructor(context: Context, private val eng
         val chain = swapChain ?: return
         if (!uiHelper.isReadyToRender) return
         val gapMs = (frameNanos - lastNanos) / 1_000_000f
-        if (gapMs < if (graphics == Graphics.BATTERY) BATTERY_GAP_MS else GAP_MS) return
-        val width = pictureWidth.coerceIn(1, max(1, surface.width))
-        val height = surface.height
-        if (height < 1) return
+        if (gapMs < if (now.fps <= 30) SLOW_GAP_MS else GAP_MS) return
+        if (surface.width < 1 || surface.height < 1 || bufferHeight < 1) return
+        val size = drawnSize(surface.width, surface.height)
+        if (size != wantedSize) {
+            wantedSize = size
+            uiHelper.setDesiredSize(size.width, size.height)
+        }
+        // The screen may still have its old size, so what counts is what is there now.
+        val width = (pictureWidth.toLong() * bufferWidth / surface.width).toInt().coerceIn(1, bufferWidth)
+        val height = bufferHeight
         if (firstNanos == 0L) firstNanos = frameNanos
         val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life, ghost)
-        this.pictureWidth = width
+        this.pictureWidth = pictureWidth.coerceIn(1, surface.width)
         // Starts over long before a phone's arithmetic gets coarse.
         val clock = ((frameNanos - firstNanos) / 1_000_000L % 600_000L) / 1000f
         // A picture that the graphics chip had no time for counts as late.
@@ -184,8 +238,11 @@ internal class FlightScene private constructor(context: Context, private val eng
             lastNanos = 0L
             return
         }
-        if (graphics == Graphics.AUTO && lastNanos != 0L && auto.frame(gapMs)) apply()
+        val first = lastNanos == 0L
         lastNanos = frameNanos
+        if (first) return
+        onPicture?.invoke(gapMs)
+        watch(gapMs)
     }
 
     /** The next picture, once more and larger. It has nothing on it that lies over the flight picture. */
@@ -226,14 +283,16 @@ internal class FlightScene private constructor(context: Context, private val eng
     }
 
     companion object {
-        private const val BATTERY_SCALE = 0.7f
+        // The number goes up when the steps change, because then the old ones mean something else.
+        private const val AUTO_STEP = "auto_step_1"
+        private const val HIGH_STEP = "high_step_1"
 
         /**
          * Draws every time on a screen of 60 or 90 Hz, and every other time on one of 120.
-         * Battery makes it 30 a second on all of them.
+         * The slower ones make it 30 a second on all of them.
          */
         private const val GAP_MS = 10f
-        private const val BATTERY_GAP_MS = 30f
+        private const val SLOW_GAP_MS = 30f
 
         /** Null when the phone has no graphics driver this can use. */
         fun create(context: Context): FlightScene? {
@@ -250,7 +309,7 @@ internal class FlightScene private constructor(context: Context, private val eng
 
 /** The flight picture for as long as the screen is up. Maps and the sky are worked out off the main thread. */
 @Composable
-internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weather, graphics: Graphics, course: Course, activity: Activity, mission: Mission, nextGoal: Int): FlightScene? {
+internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weather, graphics: Graphics, course: Course, activity: Activity, mission: Mission, nextGoal: Int, trial: BatteryTrial): FlightScene? {
     val context = LocalContext.current
     val scene = remember { FlightScene.create(context) }
     val goal by rememberUpdatedState(nextGoal)
@@ -273,6 +332,7 @@ internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weath
         val world = withContext(Dispatchers.Default) { builtWorld(map) }
         val (parts, water, pools) = withContext(Dispatchers.Default) { Triple(meshParts(world), waterParts(world), lampParts(world)) }
         scene.painter.show(parts, water, pools, world.waterLevel, world.mirrorHeight)
+        scene.shownMap = map
         ready = true
     }
     LaunchedEffect(scene, map, course, activity, mission, ready) {
@@ -283,6 +343,7 @@ internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weath
         snapshotFlow { goal }.collect(scene.painter::markGoal)
     }
     LaunchedEffect(scene, graphics) { scene?.select(graphics) }
+    LaunchedEffect(scene, trial) { scene?.select(trial) }
     return scene
 }
 

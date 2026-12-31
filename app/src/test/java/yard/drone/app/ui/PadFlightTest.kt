@@ -13,6 +13,7 @@ import yard.drone.app.input.Pad
 import yard.drone.app.input.PadAxis
 import yard.drone.app.protocol.Axes
 import yard.drone.app.sim.SpeedMode
+import yard.drone.app.usb.LinkPhase
 
 /** A whole flight with nothing but a gamepad. */
 class PadFlightTest {
@@ -37,6 +38,39 @@ class PadFlightTest {
         run(4.0)
         push(MotionEvent.AXIS_Y, 0f)
         run(2.0)
+    }
+
+    @Test
+    fun reconnectIsOnlyThereForAPilotWhoseRemoteIsMissing() {
+        model.onPad(null)
+        assertFalse("nobody has had a remote here", model.missesRemote)
+        model.onLink(LinkPhase.Connected, Axes.center(), now)
+        assertFalse(model.missesRemote)
+        model.onLink(LinkPhase.NoDevice, Axes.center(), 0L)
+        assertTrue(model.missesRemote)
+        model.onReconnect()
+        assertTrue(model.notice!!.contains("Your phone sees no remote"))
+        model.onLink(LinkPhase.Connected, Axes.center(), now)
+        assertNull(model.notice)
+        model.onLink(LinkPhase.NoDevice, Axes.center(), 0L)
+        model.onPad(pad)
+        assertFalse("a gamepad flies instead", model.missesRemote)
+    }
+
+    @Test
+    fun theSpeedTestHoldsTheFlightStill() {
+        takeOff()
+        model.openSidebar()
+        model.startSpeedTest()
+        val before = model.aircraft
+        press(KeyEvent.KEYCODE_BUTTON_A)
+        model.onPadMove(rest + (MotionEvent.AXIS_RZ to -1f))
+        run(2.0)
+        assertEquals(before, model.aircraft)
+        repeat(8_000) { model.onTestPicture(16.7f, null) }
+        assertEquals(6, model.speedResults!!.size)
+        model.closeSpeedTest()
+        assertTrue("the flight still waits", model.paused && model.sidebarOpen)
     }
 
     @Test

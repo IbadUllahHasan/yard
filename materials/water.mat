@@ -8,8 +8,11 @@ material {
     blending : opaque,
     requires : [ color ],
     parameters : [
-        // xy is the way the wind pushes times its strength (z of the scene in y), z is the time in seconds.
-        { type : float4, name : wind },
+        // How strongly the water is stirred up, 1 for a wind of 10 m/s.
+        { type : float, name : blow },
+        // How far each of the three sizes of ripples has come, in ripples. See Drift.
+        { type : float4, name : drift, precision : high },
+        { type : float2, name : driftSmall, precision : high },
         // Toward the sun, and how strongly it glitters.
         { type : float4, name : sun },
         { type : float3, name : sunColor },
@@ -18,12 +21,18 @@ material {
         // 1 when the mirror picture is there.
         { type : float, name : mirrored },
         { type : sampler2d, name : mirror },
+        // From a place in the scene to the mirror picture, as it was when that was painted.
+        { type : float4x4, name : toMirror, precision : high },
         { type : samplerCubemap, name : sky }
     ]
 }
 
 fragment {
+    // The ripples repeat after this many, far beyond what the eye can tell. So they can drift on forever.
+    const highp float AROUND = 1024.0;
+
     highp float hash(highp vec2 p) {
+        p = mod(p, AROUND);
         highp vec3 q = fract(vec3(p.xyx) * 0.1031);
         q += dot(q, q.yzx + 33.33);
         return fract((q.x + q.y) * q.z);
@@ -48,17 +57,14 @@ fragment {
         deep = deep * (deep * (deep * 0.305306011 + 0.682171111) + 0.012522878);
 
         highp vec2 at = getUserWorldPosition().xz;
-        highp float time = materialParams.wind.z;
-        vec2 wind = materialParams.wind.xy;
-        float blow = length(wind);
-        highp vec2 drift = wind * 0.6 + vec2(0.35, 0.22);
+        float blow = materialParams.blow;
         vec3 toEye = getWorldViewVector();
         float away = length(getWorldPosition() - getWorldCameraPosition());
 
         // Three sizes of ripples that slide over each other. The small ones end before they shimmer.
-        highp vec2 fall = slope(at * 0.23 + drift * time * 0.20) * 0.45;
-        fall += slope(at * mat2(0.8, 0.6, -0.6, 0.8) * 0.71 - drift * time * 0.33) * 0.38 * clamp(1.4 - away / 260.0, 0.0, 1.0);
-        fall += slope(at * mat2(0.6, -0.8, 0.8, 0.6) * 2.3 + drift * time * 0.9) * 0.26 * clamp(1.2 - away / 70.0, 0.0, 1.0);
+        highp vec2 fall = slope(at * 0.23 + materialParams.drift.xy) * 0.45;
+        if (away < 364.0) fall += slope(at * mat2(0.8, 0.6, -0.6, 0.8) * 0.71 + materialParams.drift.zw) * 0.38 * min(1.4 - away / 260.0, 1.0);
+        if (away < 84.0) fall += slope(at * mat2(0.6, -0.8, 0.8, 0.6) * 2.3 + materialParams.driftSmall) * 0.26 * min(1.2 - away / 70.0, 1.0);
         fall *= 0.055 + 0.16 * blow;
         vec3 up = normalize(vec3(-fall.x, 1.0, -fall.y));
 
@@ -68,7 +74,8 @@ fragment {
         bounce.y = abs(bounce.y);
         vec3 seen = textureLod(materialParams_sky, bounce, 1.0).rgb * materialParams.skyGain;
         if (materialParams.mirrored > 0.0) {
-            vec2 spot = getNormalizedViewportCoord().xy;
+            highp vec4 seenAt = materialParams.toMirror * vec4(getUserWorldPosition(), 1.0);
+            vec2 spot = seenAt.xy / seenAt.w * 0.5 + 0.5;
             // Ripples pull the picture mostly up and down, less so far away.
             spot += up.xz * vec2(0.35, 0.9) / (1.0 + away * 0.012);
             vec3 mirror = texture(materialParams_mirror, clamp(spot, 0.002, 0.998)).rgb;
