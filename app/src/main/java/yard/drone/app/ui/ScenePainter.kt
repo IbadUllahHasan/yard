@@ -55,6 +55,8 @@ internal class Shot(
     /** Where the picture's lower left corner is on the screen. It may lie outside. */
     val left: Int = 0,
     val bottom: Int = 0,
+    /** The flight stands still, and the propellers with it. */
+    val held: Boolean = false,
 )
 
 /**
@@ -72,6 +74,8 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     private val water: Material = material(load("water.filamat"))
     private val glow: Material = material(load("glow.filamat"))
     private val rain: Material = material(load("rain.filamat"))
+    private val blur: Material = material(load("blur.filamat"))
+    private val model = DroneModel.unpack(load("drone.mesh"))
     private val plain = Plain(engine) { material(load(it)) }
 
     /** What most things are drawn with, in the full picture and in the light one. */
@@ -134,6 +138,10 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     private var goalNow = 0
     private var body: Placed? = null
     private var props: List<Placed> = emptyList()
+    private var hubs: List<Placed> = emptyList()
+
+    /** The same propellers when they turn too fast to be seen. */
+    private var blurs: List<Placed> = emptyList()
     private var ghost: List<Placed> = emptyList()
     private val crowd = Crowd(engine, scene, land.defaultInstance, { LifeModels.all }, buffers = ::buffersOf)
     private val beams = Crowd(engine, scene, glow.defaultInstance, { listOf(beamFaces()) }, isLight = true, buffers = ::buffersOf)
@@ -201,6 +209,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         hangSky()
         plain.showSky(light, EXPOSURE)
         plain.haze(light, haze.enabled)
+        lightBlur()
         val lit = lightFrom(small)
         skyLight = lit
         scene.indirectLight = lit
@@ -376,28 +385,37 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
 
     private fun showDrone(craft: AircraftState?, propSpeed: Float, seconds: Float) {
         if (craft == null) {
-            body?.let { scene.removeEntity(it.entity) }
-            for (prop in props) scene.removeEntity(prop.entity)
+            for (part in listOfNotNull(body) + props + hubs + blurs) scene.removeEntity(part.entity)
             return
         }
-        val drone = body ?: place(meshOf(droneFaces(), castsShadow = true)).also { body = it }
-        if (props.isEmpty()) props = MOTOR_SPOTS.map { place(meshOf(propFaces(), castsShadow = false)) }
-        if (!scene.hasEntity(drone.entity)) {
-            add(drone)
-            props.forEach(::add)
+        val drone = body ?: place(meshOf(model.body, castsShadow = true)).also { body = it }
+        if (props.isEmpty()) {
+            props = Motors.indices.map { place(meshOf(model.blades(it), castsShadow = false)) }
+            hubs = Motors.indices.map { place(meshOf(model.hub, castsShadow = false)) }
+            blurs = Motors.indices.map { place(meshOf(blurFaces(turnsLeft(it)), castsShadow = false), blur, LAND_LAYER) }
+            lightBlur()
+        }
+        if (!scene.hasEntity(drone.entity)) (hubs + drone).forEach(::add)
+        val fast = propSpeed > BLUR_FROM
+        val turning = if (fast) blurs else props
+        if (!scene.hasEntity(turning[0].entity)) {
+            for (part in if (fast) props else blurs) scene.removeEntity(part.entity)
+            turning.forEach(::add)
         }
         spin = (spin + propSpeed * SPIN_PER_SECOND * seconds) % (2f * Math.PI.toFloat())
         val transforms = engine.transformManager
         transforms.setTransform(transforms.getInstance(drone.entity), placeOnCraft(craft))
-        for ((i, prop) in props.withIndex()) {
-            val (x, z) = MOTOR_SPOTS[i]
-            // Neighbours turn opposite ways.
-            val turn = if (i == 0 || i == 3) spin else -spin
-            transforms.setTransform(
-                transforms.getInstance(prop.entity),
-                placeOnCraft(craft, Vec3(x, PROP_HEIGHT, z), turn + i),
-            )
+        for ((i, motor) in Motors.withIndex()) {
+            val at = placeOnCraft(craft, motor, (if (turnsLeft(i)) -spin else spin) + i * 1.3f)
+            for (part in listOf(turning[i], hubs[i])) transforms.setTransform(transforms.getInstance(part.entity), at)
         }
+    }
+
+    /** The blur takes no light of its own accord. */
+    private fun lightBlur() = blur.defaultInstance.run {
+        setParameter("light", if (air.isDark) 0.10f else if (air.sunLux < 70_000f) 0.7f else 1f)
+        setParameter("tip", linear(PropTip.red) * 0.7f, linear(PropTip.green) * 0.7f, linear(PropTip.blue) * 0.7f)
+        setParameter("plain", if (asked.plain) 1f else 0f)
     }
 
     /** Solid, so that it shows against a bright sky, and glowing, so that it shows at night. */
@@ -407,7 +425,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             return
         }
         if (ghost.isEmpty()) {
-            val part = meshOf(ghostFaces(), castsShadow = false)
+            val part = meshOf(ghostFaces(model), castsShadow = false)
             ghost = listOf(place(part), place(part, glow, LIGHT_LAYER))
         }
         val at = placeOnCraft(craft)
@@ -453,10 +471,11 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     /** Changes between the full picture and the light one. */
     private fun dress() {
         val looks = engine.renderableManager
-        val single = placed + goals.flatMap { listOfNotNull(it.first, it.second) } + listOfNotNull(body) + props + ghost
+        val single = placed + goals.flatMap { listOfNotNull(it.first, it.second) } + listOfNotNull(body) + props + hubs + ghost
         for (one in single) looks.setMaterialInstanceAt(looks.getInstance(one.entity), 0, look(one.material))
         crowd.wear(look(land))
         glow.defaultInstance.setParameter("plain", if (asked.plain) 1f else 0f)
+        lightBlur()
         view.isPostProcessingEnabled = !asked.plain
         showHaze()
         if (!hasSky) return
@@ -552,7 +571,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         }
         camera.setProjection(Math.toDegrees(fovAt(shot.zoom)), width.toDouble() / height, NEAR, FAR, Camera.Fov.HORIZONTAL)
         val at = cameraAxes(shot.eye)
-        showDrone(shot.drone.takeIf { placed.isNotEmpty() }, shot.propSpeed, seconds)
+        showDrone(shot.drone.takeIf { placed.isNotEmpty() }, shot.propSpeed, if (shot.held) 0f else seconds)
         showGhost(shot.ghost.takeIf { placed.isNotEmpty() })
         showSmall(at.eye, shot.zoom)
         crowd.show(if (placed.isEmpty()) emptyList() else shot.life)
@@ -675,6 +694,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         engine.destroyMaterial(water)
         engine.destroyMaterial(glow)
         engine.destroyMaterial(rain)
+        engine.destroyMaterial(blur)
         EntityManager.get().destroy(sun)
         EntityManager.get().destroy(cameraEntity)
     }
@@ -693,6 +713,10 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         body = null
         props.forEach(::remove)
         props = emptyList()
+        hubs.forEach(::remove)
+        hubs = emptyList()
+        blurs.forEach(::remove)
+        blurs = emptyList()
         ghost.forEach(::remove)
         ghost = emptyList()
     }
@@ -849,6 +873,9 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
 
         /** Radians. Far slower than real propellers, which would only flicker on a screen. */
         private const val SPIN_PER_SECOND = 38f
+
+        /** From this share of the speed in a hover on, a propeller is a blur. */
+        private const val BLUR_FROM = 0.5f
 
         /** For each side of the box: where the camera looks, and which way is up in the texture. */
         private val WAYS = listOf(

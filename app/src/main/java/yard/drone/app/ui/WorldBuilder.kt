@@ -31,6 +31,8 @@ internal enum class Finish(
     MATTE(0.9f, 0f, 0f, 0f),
     GLOSS(0.12f, 0f, 0f, 0f),
     PAINT(0.4f, 0f, 0f, 0f),
+    SATIN(0.33f, 0f, 0f, 0f),
+    SHELL(0.5f, 0f, 0f, 0f),
     GRASS(1f, 0f, 0.55f, 0.35f, Pattern.GRASS),
     ASPHALT(0.95f, 0f, 0.22f, 0.6f),
     LEAVES(1f, 0.16f, 0.3f, 0.25f, Pattern.LEAVES),

@@ -179,3 +179,7 @@ It is about 20 KB for each course, in the app's own folder. It is not part of th
 ## The daily challenge ends with a landing
 
 A race teaches speed. The hundred points at the end are for slowing down in time.
+
+## The drone looks like a small folding one, without a maker's name
+
+It has the proportions of the drone that Yard flies like, and is drawn 1.6 times as large so that it can be seen from behind. The shape is our own code, not a scan or a downloaded model, and it carries Yard's Y instead of a logo.

@@ -42,6 +42,7 @@ internal val Releases = listOf(
                 "A big full moon hangs over clear nights.",
                 "Water mirrors the hills, the boats and the sky.",
                 "Houses have bricks, tiles, shops, and rooms behind the glass.",
+                "The drone has a new shape, and its propellers blur when they turn.",
             ),
             group(
                 "Learn and compete",

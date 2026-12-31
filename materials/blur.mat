@@ -1,0 +1,29 @@
+// A propeller that turns too fast to be seen as blades. In the color, red is how much it covers,
+// green how much of it is the colored tip, and blue how much light it takes.
+// See materials/README.md for how to rebuild it.
+material {
+    name : Blur,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    culling : none,
+    requires : [ color ],
+    parameters : [
+        { type : float, name : light },
+        { type : float3, name : tip },
+        // 1 in the light picture for slow phones, whose colors are ready for the screen.
+        { type : float, name : plain }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        // At the rim, smoothing the edges can read a little past the corners. Below zero, a root is no number, and the glow spreads that.
+        vec4 c = clamp(getColor(), 0.0, 1.0);
+        vec3 blade = mix(vec3(0.045, 0.05, 0.055) + 0.10 * c.b, materialParams.tip, c.g);
+        blade *= materialParams.light;
+        blade = mix(blade, sqrt(blade), materialParams.plain);
+        material.baseColor = vec4(blade * c.r, c.r);
+    }
+}

@@ -191,9 +191,8 @@ private fun Yard(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -
                 val eye = if (model.mapOpen) above() else if (flying) model.eye else tourView(picture?.shownMap ?: model.map, frame)
                 // From its own camera the drone is not in the picture.
                 val drone = model.aircraft.takeIf { !flying || model.viewFrom == ViewFrom.BEHIND }
-                val propSpeed = if (model.paused) 0f else model.propSpeed
-                picture?.draw(frame, eye, pictureWidth, model.windSpeed, model.windTowardDeg, drone, propSpeed, hazy = !model.mapOpen,
-                    zoom = if (flying && !model.mapOpen) model.zoom else 1f, filming = model.filming && !model.paused, life = model.lifeAround(eye), ghost = model.ghostFor(eye))
+                picture?.draw(frame, eye, pictureWidth, model.windSpeed, model.windTowardDeg, drone, model.propSpeed, hazy = !model.mapOpen,
+                    zoom = if (flying && !model.mapOpen) model.zoom else 1f, filming = model.filming && !model.paused, life = model.lifeAround(eye), ghost = model.ghostFor(eye), held = model.paused)
             }
         }
     }

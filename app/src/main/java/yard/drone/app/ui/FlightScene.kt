@@ -225,6 +225,7 @@ internal class FlightScene private constructor(context: Context, private val eng
     /**
      * Draws one picture. [pictureWidth] is how much of the surface, from the left, it takes. [windTowardDeg] is a compass direction. [drone] is where to draw the drone, or null when
      * [eye] is its own camera, and [propSpeed] is 1 in a hover. From high above, haze would hide the map.
+     * [held] stops the propellers where they are.
      * [into] is the part of the surface to draw on, in its pixels, or null for all that is free.
      */
     fun draw(
@@ -241,6 +242,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         life: List<Pose> = emptyList(),
         ghost: AircraftState? = null,
         into: Rect? = null,
+        held: Boolean = false,
     ) {
         val chain = swapChain ?: return
         if (!uiHelper.isReadyToRender) return
@@ -260,7 +262,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         val left = into?.let { (it.left * across).toInt() } ?: 0
         val bottom = into?.let { bufferHeight - (it.top * down).toInt() - height } ?: 0
         if (firstNanos == 0L) firstNanos = frameNanos
-        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life, ghost, left, bottom)
+        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life, ghost, left, bottom, held)
         this.pictureWidth = pictureWidth.coerceIn(1, surface.width)
         // Starts over long before a phone's arithmetic gets coarse.
         val clock = ((frameNanos - firstNanos) / 1_000_000L % 600_000L) / 1000f
