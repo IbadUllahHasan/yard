@@ -39,7 +39,7 @@ class YardScreenTest {
     fun anUnpluggedLinkKeepsTheCableParagraphAndTheReason() {
         assertTrue(cableHintVisible(LinkPhase.NoDevice))
         assertEquals(
-            "No controller. Plug in the bottom port, then tap Connect.",
+            "No controller. Plug your phone into the remote's bottom port.",
             statusWord(LinkPhase.NoDevice, Pace.SILENT),
         )
         assertEquals(CableHint, "Bottom USB-C, data cable, phone as host. Leave the clamp cable unplugged.")
