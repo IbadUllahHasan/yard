@@ -114,7 +114,7 @@ An Oppo A5s drew 10 pictures a second where a Galaxy S23 Ultra drew 60. Drawing 
 
 ## A glow that nobody sees
 
-On Battery, 3.0 showed static on a Galaxy S23 Ultra. Only there, and in the lowest steps of Auto, was the glow off, and then Filament finishes the picture on another path that reads back from the screen while it draws ([a similar report](https://github.com/google/filament/issues/7794)). So a glow too faint to see stays on. This is the likely cause and not a proven one.
+On Battery, 3.0 showed static on a Galaxy S23 Ultra. Only there, and in the lowest steps of Auto, was the glow off, and then Filament finishes the picture on another path that reads back from the screen while it draws ([a similar report](https://github.com/google/filament/issues/7794)). So a glow too faint to see stays on. With it the static was gone on that phone.
 
 ## Rooms are drawn by the material
 

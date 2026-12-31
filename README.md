@@ -79,7 +79,7 @@ Not connecting? The [guide](docs/GUIDE.md) has fixes.
 
 **Does my controller work?** Most gamepads should, and the DJI RC-N2 and RC-N3 should too, but only the RC-N1 has been flown for real so far. In Yard, open **Set up and test**, then share the report [here](../../issues). It helps everyone who has the same one.
 
-**Is it slow on your phone?** While flying, tap **⋯** at the top right and leave **Graphics** on **Auto**, which finds the best picture for your phone. **Battery** is the lightest one. **Test this phone's speed** takes a minute, and you can share the result [here](../../issues).
+**Is it slow on your phone?** While flying, tap **⋯** at the top right and leave **Graphics** on **Auto**, which finds the best picture for your phone. **Battery** saves power with a simpler one. **Test this phone's speed** takes a minute, and you can share the result [here](../../issues).
 
 **Found a bug or have an idea?** [Tell me here](../../issues).
 

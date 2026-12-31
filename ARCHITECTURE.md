@@ -30,7 +30,7 @@ The light picture is for phones that cannot keep up otherwise. `Plain` holds its
 
 `PictureStarts` counts starts whose picture never showed up, because nothing can catch a graphics driver that takes the app down with it. After one, `FlightScene` begins with the lightest picture, and after two Yard opens without it. `CrashNote` keeps the reason of a crash for the next start, and `ClosedLastTime` offers to share it.
 
-`SpeedRun` is the speed test in the settings. It flies over two maps in three fixed pictures and counts frames. In the test app (`-PyardTrial`), Battery has a switch, `BatteryTrial`, to look for the cause of the static that the first 3.0 showed.
+`SpeedRun` is the speed test in the settings. It flies over two maps in four fixed pictures, counts frames, and leaves out the ones that would be far too slow.
 
 `Air` is a `Daylight` with a `Weather` over it. Rain is one mesh of streaks in a box that travels with the camera (`rain.mat`), and the pools of light under street lamps and in front of cars only add to what is below them (`glow.mat`).
 

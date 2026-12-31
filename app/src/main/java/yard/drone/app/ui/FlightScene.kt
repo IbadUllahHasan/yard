@@ -102,7 +102,6 @@ internal class FlightScene private constructor(context: Context, private val eng
     private var smoothEdges = false
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var graphics: Graphics? = null
-    private var batteryTrial = BatteryTrial.FIX
 
     /** For the speed test, whatever the pilot has chosen. */
     private var forced: Sharpness? = null
@@ -186,12 +185,6 @@ internal class FlightScene private constructor(context: Context, private val eng
         apply()
     }
 
-    fun select(next: BatteryTrial) {
-        if (next == batteryTrial) return
-        batteryTrial = next
-        apply()
-    }
-
     /** Null goes back to what the pilot has chosen. */
     fun force(next: Sharpness?) {
         if (next == forced) return
@@ -202,7 +195,7 @@ internal class FlightScene private constructor(context: Context, private val eng
     private fun apply() {
         now = forced ?: when (graphics) {
             Graphics.HIGH -> high.now
-            Graphics.BATTERY -> batteryTrial.sharpness
+            Graphics.BATTERY -> BATTERY_PICTURE
             else -> auto.now
         }
         painter.use(now)
@@ -348,7 +341,7 @@ internal class FlightScene private constructor(context: Context, private val eng
 
 /** The flight picture for as long as the screen is up. Maps and the sky are worked out off the main thread. */
 @Composable
-internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weather, graphics: Graphics, course: Course, activity: Activity, mission: Mission, nextGoal: Int, trial: BatteryTrial): FlightScene? {
+internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weather, graphics: Graphics, course: Course, activity: Activity, mission: Mission, nextGoal: Int): FlightScene? {
     val context = LocalContext.current
     val scene = remember { FlightScene.create(context) }
     val goal by rememberUpdatedState(nextGoal)
@@ -382,7 +375,6 @@ internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weath
         snapshotFlow { goal }.collect(scene.painter::markGoal)
     }
     LaunchedEffect(scene, graphics) { scene?.select(graphics) }
-    LaunchedEffect(scene, trial) { scene?.select(trial) }
     return scene
 }
 

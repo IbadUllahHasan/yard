@@ -49,13 +49,11 @@ internal data class Sharpness(
         }
 }
 
-/** Battery in the test app: the fix, and what else could be behind the static. */
-internal enum class BatteryTrial(val label: String, val sharpness: Sharpness) {
-    FIX("Fixed", Sharpness(0.7f, liveShadows = false, Effects.NONE, detail = false, fps = 30)),
-    OLD("As before", FIX.sharpness.copy(faintGlow = false)),
-    OLD_SHARP("Before, sharp", OLD.sharpness.copy(scale = 1f)),
-    OLD_SHADOWS("Before, shadows", OLD.sharpness.copy(liveShadows = true)),
-}
+/**
+ * What Battery shows. The faint glow has to stay: without it, a Galaxy S23 Ultra showed static, stripes or
+ * nothing at all, because Filament then finishes the picture in another way.
+ */
+internal val BATTERY_PICTURE = Sharpness(0.7f, liveShadows = false, Effects.NONE, detail = false, fps = 30)
 
 /**
  * Keeps the picture smooth. When too many frames come late it goes one step down in [steps], and each step is

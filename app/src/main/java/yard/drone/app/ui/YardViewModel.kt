@@ -309,10 +309,6 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     internal var graphics by mutableStateOf(Graphics.AUTO)
         private set
 
-    /** Only in the test app, and forgotten when it closes. */
-    internal var batteryTrial by mutableStateOf(BatteryTrial.FIX)
-    val isTestApp: Boolean = app.packageName?.contains(".trial") == true
-
     /** What the picture is now, for the settings. */
     internal var pictureNow by mutableStateOf<Sharpness?>(null)
 

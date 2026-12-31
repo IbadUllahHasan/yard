@@ -159,7 +159,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         // The speed test is the same on every phone: by day, in clear air, and with nothing to fly to.
         val picture = rememberFlightScene(
             speed?.map ?: model.map, if (speed != null) Daylight.DAY else model.lightNow, if (speed != null) Weather.CLEAR else model.weatherNow, model.graphics,
-            model.course, if (speed != null) Activity.FREE else model.activity, model.mission, model.nextGoal, model.batteryTrial,
+            model.course, if (speed != null) Activity.FREE else model.activity, model.mission, model.nextGoal,
         )
         LaunchedEffect(picture, speed?.level) { picture?.force(speed?.level?.sharpness) }
         LaunchedEffect(picture, picture?.now) { model.pictureNow = picture?.now }

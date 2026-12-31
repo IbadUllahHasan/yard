@@ -55,7 +55,7 @@ In the menus, move with the cross and pick with A. The sticks on the screen work
 - **House button:** pauses the flight. Keep flying, start again, change the map or go to the main menu.
 - **Menu button:** pauses the flight and opens the settings. Tap beside them to close them.
 
-**Light** in the menu switches between day, sunset and night, and **Weather** between clear, rain and fog. **Graphics** is on Auto, which finds the best picture that your phone can keep smooth, and remembers it. High starts with everything on and only eases off when your phone struggles. Battery is the simplest picture. **Test this phone's speed** flies by itself for a minute and shows how fast your phone is.
+**Light** in the menu switches between day, sunset and night, and **Weather** between clear, rain and fog. **Graphics** is on Auto, which finds the best picture that your phone can keep smooth, and remembers it. A slow phone gets a lighter picture that stays sharp. High starts with everything on and only eases off when your phone struggles. Battery saves power with a simpler picture. **Test this phone's speed** flies by itself for a minute and shows how fast your phone is.
 
 If Yard ever closes by itself, it says so at the next start. **Share the reason** sends what went wrong to an app you choose. Yard sends nothing by itself.
 

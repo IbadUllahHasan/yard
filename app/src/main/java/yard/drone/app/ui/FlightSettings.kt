@@ -71,17 +71,6 @@ internal fun FlightSettings(model: YardViewModel) {
             Text("Now: ${it.words}.", color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
         OptionChip("Test this phone's speed (1 minute)", false, Modifier.fillMaxWidth().padding(top = 6.dp), model::startSpeedTest)
-        if (model.isTestApp && model.graphics == Graphics.BATTERY) {
-            SideHeading("Battery picture, test app only")
-            for (pair in BatteryTrial.entries.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                for (one in pair) OptionChip(one.label, one == model.batteryTrial, Modifier.weight(1f)) { model.batteryTrial = one }
-            }
-            Text(
-                "Yard should look right on Fixed. If it does, tap the others one by one and see which bring the static back.",
-                color = Color(0xFFC5D0D8),
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
         SideHeading("Expert")
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
