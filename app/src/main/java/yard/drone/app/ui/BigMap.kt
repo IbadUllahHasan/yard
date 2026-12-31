@@ -68,13 +68,7 @@ internal fun BigMap(model: YardViewModel, eye: AircraftState) {
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close the map", onClick = model::toggleMap),
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val course = courseOf(model.map)
-            val goals = when (model.activity) {
-                Activity.FREE -> emptyList()
-                Activity.GATES -> course.gates.map { it.at }
-                Activity.LANDING -> course.targets
-                Activity.SCHOOL -> emptyList()
-            }
+            val goals = model.goals()
             for ((i, goal) in goals.withIndex()) if (i > model.nextGoal) {
                 drawPin(measurer, "${i + 1}", onMap(goal, eye, size.width, size.height), Color.White, Ink)
             }

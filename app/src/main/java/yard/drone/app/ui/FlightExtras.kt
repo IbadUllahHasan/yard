@@ -48,6 +48,7 @@ import yard.drone.app.sim.FlightSummary
 import yard.drone.app.sim.LessonResult
 import yard.drone.app.sim.LandingRun
 import yard.drone.app.sim.Spot
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.tan
@@ -195,7 +196,7 @@ private fun SummaryCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            summaryTitle(flight, model.pilot),
+            model.dailyResult?.let { "${it.score} points" } ?: summaryTitle(flight, model.pilot),
             color = Color.White,
             fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.titleLarge,
@@ -204,16 +205,22 @@ private fun SummaryCard(
         Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             val points = flight.challenge?.takeIf { it.activity == Activity.LANDING }
             if (points != null) Figure("Points", "${points.value.roundToInt()}")
-            Figure("Time", if (flight.challenge?.activity == Activity.GATES) raceClock(flight.challenge.value) else clock(flight.seconds))
+            val daily = model.dailyResult
+            if (daily != null) {
+                Figure("Gates", raceClock(daily.seconds))
+                Figure("Landing", "${daily.landing}")
+            }
+            if (daily == null) Figure("Time", if (flight.challenge?.activity == Activity.GATES) raceClock(flight.challenge.value) else clock(flight.seconds))
             Figure("Distance", units.distance(flight.meters))
             Figure("Highest", units.distance(flight.highest))
             Figure("Top speed", units.speed(flight.topSpeed))
             Figure("Battery used", if (flight.batteryUsed < 0.01f) "<1%" else percent(flight.batteryUsed))
         }
-        if (lesson == null) Text(flight.challenge?.let { bestLine(it) } ?: longestLine(flight), color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall)
+        if (lesson == null) Text(model.dailyResult?.let { dailyLine(it) } ?: flight.challenge?.let { bestLine(it) } ?: longestLine(flight), color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val next = if (lesson?.finished == true) model.nextMission() else null
             if (next != null) WhiteButton("Next: ${next.title}", { model.selectMission(next) })
+            model.dailyResult?.let { ShareButton(it) }
             if (next == null) WhiteButton("Fly again", model::reset) else DarkButton("Fly again", model::reset)
             DarkButton(if (lesson == null) "Change flight" else "All lessons", model::openChoice)
         }
@@ -286,6 +293,11 @@ internal fun summaryTitle(flight: FlightSummary, pilot: String): String = when {
     else -> "Landed. Nice flying, $pilot"
 }
 
+internal fun dailyLine(result: DailyResult): String =
+    (if (result.isBest) "Your best today" else "Your best today: ${result.best}") + ". " + streakLine(result.streak)
+
+internal fun streakLine(days: Int): String = if (days == 1) "Come back tomorrow for a new one." else "$days days in a row."
+
 internal fun longestLine(flight: FlightSummary): String = when {
     flight.isLongest -> "Your longest flight so far"
     flight.longestSeconds > 0f -> "Longest flight with a landing: ${clock(flight.longestSeconds)}"
@@ -307,6 +319,7 @@ internal fun startLine(activity: Activity): String = when (activity) {
     Activity.FREE -> "Tap Take off, or push the left stick up."
     Activity.GATES -> "Fly through the orange gates in order. The clock starts when you take off."
     Activity.LANDING -> "Land on the orange targets, as close to the middle as you can. Take off to begin."
+    Activity.DAILY -> "Fly through the gates in order, then land on the pad. The clock starts when you take off."
     Activity.SCHOOL -> "Take off to begin."
 }
 
@@ -316,11 +329,15 @@ internal fun bestLine(result: ChallengeResult): String {
 }
 
 /** The gate or target to fly to next. Null in a free flight and after the last one. */
-internal fun YardViewModel.goal(): Spot? = when (activity) {
-    Activity.FREE -> null
-    Activity.GATES -> courseOf(map).gates.getOrNull(nextGoal)?.at
-    Activity.LANDING -> courseOf(map).targets.getOrNull(nextGoal)
-    Activity.SCHOOL -> mission.steps.getOrNull(nextGoal)?.mark
+internal fun YardViewModel.goal(): Spot? =
+    if (activity == Activity.SCHOOL) mission.steps.getOrNull(nextGoal)?.mark else goals().getOrNull(nextGoal)
+
+/** Everything to fly to, in order. A lesson shows only its next mark. */
+internal fun YardViewModel.goals(): List<Spot> = when (activity) {
+    Activity.FREE, Activity.SCHOOL -> emptyList()
+    Activity.GATES -> course.gates.map { it.at }
+    Activity.LANDING -> course.targets
+    Activity.DAILY -> course.stops
 }
 
 /** How the race or the landing run is going. */
@@ -328,17 +345,30 @@ internal fun YardViewModel.goal(): Spot? = when (activity) {
 internal fun ChallengeReading(model: YardViewModel, modifier: Modifier) {
     if (model.activity == Activity.FREE || model.summary != null || model.sidebarOpen) return
     if (model.activity == Activity.SCHOOL) return StepCard(model, modifier)
-    val course = courseOf(model.map)
-    val race = model.activity == Activity.GATES
+    val course = model.course
+    val race = model.activity == Activity.GATES || model.activity == Activity.DAILY && model.nextGoal < course.gates.size
     val count = if (race) course.gates.size else course.targets.size
     val number = (model.nextGoal + 1).coerceAtMost(count)
-    Text(
-        if (race) "Gate $number of $count   ${raceClock(model.raceSeconds)}" else "Target $number of $count   ${model.landingPoints} points",
-        color = Color.White,
-        fontWeight = FontWeight.Bold,
-        modifier = modifier.background(Panel, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
-    )
+    Row(
+        modifier.background(Panel, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            when {
+                race -> "Gate $number of $count   ${raceClock(model.raceSeconds)}"
+                model.activity == Activity.DAILY -> "Land on the pad   ${raceClock(model.raceSeconds)}"
+                else -> "Target $number of $count   ${model.landingPoints} points"
+            },
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+        )
+        val split = model.split
+        if (split != null) Text(splitLine(split), color = if (split <= 0f) LiveGreen else GoalOrange, fontWeight = FontWeight.Bold)
+    }
 }
+
+/** How far ahead of the best race, or behind it. */
+internal fun splitLine(split: Float): String = (if (split <= 0f) "−%.1f s" else "+%.1f s").format(abs(split))
 
 /** Which step this is, and how the stars are doing. */
 internal fun stepLine(mission: Mission, step: Int, seconds: Float, jolts: Int): String {

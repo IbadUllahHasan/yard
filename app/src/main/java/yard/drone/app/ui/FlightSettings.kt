@@ -54,13 +54,16 @@ internal enum class StickSize(val label: String, val pad: Dp) {
 internal fun FlightSettings(model: YardViewModel) {
     val coasting = model.physicsMode == PhysicsMode.ATTI
     Column(Modifier.fillMaxWidth()) {
-        // A lesson brings its own wind.
-        if (model.activity != Activity.SCHOOL) Choice("Wind", Wind.entries, model.wind, { it.label }, model::selectWind)
-        Choice("Light", Daylight.entries, model.light, { it.label }, model::selectLight)
-        if (model.activity != Activity.SCHOOL) Choice("Weather", Weather.entries, model.weather, { it.label }, model::selectWeather)
+        // A lesson brings its own wind, and today's challenge its light too.
+        if (!model.setsItsOwnScene) Choice("Wind", Wind.entries, model.wind, { it.label }, model::selectWind)
+        if (model.activity != Activity.DAILY) Choice("Light", Daylight.entries, model.light, { it.label }, model::selectLight)
+        if (!model.setsItsOwnScene) Choice("Weather", Weather.entries, model.weather, { it.label }, model::selectWeather)
         Choice("Stick feel", StickFeel.entries, model.stickFeel, { it.label }, model::selectStickFeel)
         Choice("On-screen sticks", StickSize.entries, model.stickSize, { it.label }, model::selectStickSize)
         Choice("View", ViewFrom.entries, model.viewFrom, { it.label }, model::selectView)
+        if (model.activity == Activity.GATES || model.activity == Activity.DAILY) {
+            Choice("Your best race", listOf(true, false), model.ghosts, { if (it) "Flies along" else "Hidden" }, model::selectGhosts)
+        }
         Choice("Sound", Loudness.entries, model.loudness, { it.label }, model::selectLoudness)
         Choice("Units", Units.entries, model.units, { it.label }, model::selectUnits)
         Choice("Graphics", Graphics.entries, model.graphics, { it.label }, model::selectGraphics)

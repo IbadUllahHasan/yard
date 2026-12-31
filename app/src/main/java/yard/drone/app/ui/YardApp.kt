@@ -189,7 +189,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         var pictureWidth by remember { mutableIntStateOf(0) }
         var pictureHeight by remember { mutableIntStateOf(0) }
         fun above() = viewFromAbove(model.map, model.aircraft, max(pictureWidth, 1).toFloat(), max(pictureHeight, 1).toFloat())
-        val picture = rememberFlightScene(model.map, model.light, model.weatherNow, model.graphics, model.activity, model.mission, model.nextGoal)
+        val picture = rememberFlightScene(model.map, model.lightNow, model.weatherNow, model.graphics, model.course, model.activity, model.mission, model.nextGoal)
         LaunchedEffect(picture) {
             while (isActive) {
                 withFrameNanos { frame ->
@@ -203,7 +203,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
                     val drone = model.aircraft.takeIf { !flying || model.viewFrom == ViewFrom.BEHIND }
                     val propSpeed = if (model.paused) 0f else model.propSpeed
                     picture?.draw(frame, eye, pictureWidth, model.windSpeed, model.windTowardDeg, drone, propSpeed, hazy = !model.mapOpen,
-                        zoom = if (flying && !model.mapOpen) model.zoom else 1f, filming = model.filming && !model.paused, life = model.lifeAround(eye))
+                        zoom = if (flying && !model.mapOpen) model.zoom else 1f, filming = model.filming && !model.paused, life = model.lifeAround(eye), ghost = model.ghostFor(eye))
                 }
             }
         }
@@ -997,8 +997,8 @@ private fun SettingsSidebar(
             if (model.controller.pad == null) ConnectButton(model.phase, onConnect, onAskDisconnect, Modifier)
             OptionChip("Controller setup and test", false, Modifier.weight(1f), model::openController)
         }
-        // A lesson belongs to its map.
-        if (model.activity != Activity.SCHOOL) {
+        // A lesson belongs to its map, and so does today's challenge.
+        if (!model.setsItsOwnScene) {
             SideHeading("Map")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 for (map in FlightMap.entries) {

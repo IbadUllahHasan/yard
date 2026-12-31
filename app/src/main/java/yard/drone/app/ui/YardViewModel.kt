@@ -55,7 +55,12 @@ import yard.drone.app.sim.ShotPath
 import yard.drone.app.sim.ShotPilot
 import yard.drone.app.sim.SpeedMode
 import yard.drone.app.sim.Spot
+import yard.drone.app.sim.Track
+import yard.drone.app.sim.TrackRecorder
+import yard.drone.app.sim.TrackShelf
 import yard.drone.app.usb.LinkPhase
+import java.io.File
+import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
@@ -241,6 +246,26 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     private var race = GateRace(emptyList())
     private var landings = LandingRun(emptyList())
     private var lesson = LessonRun(emptyList())
+    private var recorder = TrackRecorder()
+
+    /** The best race on this course so far. */
+    private var rival: Track? = null
+    private val tracks = TrackShelf(app.filesDir?.let { File(it, "tracks") })
+
+    /** How far behind the best race the pilot was at the last gate, in seconds. Ahead is negative. */
+    var split by mutableStateOf<Float?>(null)
+        private set
+
+    /** Today's challenge. It stays the same until the pilot chooses a flight again. */
+    internal var daily by mutableStateOf(Daily.of(LocalDate.now()))
+        private set
+
+    /** Set after a finished daily challenge. */
+    internal var dailyResult by mutableStateOf<DailyResult?>(null)
+        private set
+
+    /** What day it is. Tests change it. */
+    internal var today: () -> LocalDate = LocalDate::now
     private var gimbalDeg = 0f
 
     /** What the speaker plays. */
@@ -280,6 +305,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         private set
     internal var weather by mutableStateOf(Weather.CLEAR)
         private set
+    var ghosts by mutableStateOf(true)
+        private set
 
     internal var viewFrom by mutableStateOf(ViewFrom.CAMERA)
         private set
@@ -298,9 +325,31 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     val paused: Boolean
         get() = sidebarOpen || mapOpen || homeMenu || controllerOpen
 
-    /** The wind that blows now. A lesson brings its own. */
+    /** The wind that blows now. */
     val windNow: Wind
-        get() = if (activity == Activity.SCHOOL) mission.wind else wind
+        get() = when (activity) {
+            Activity.SCHOOL -> mission.wind
+            Activity.DAILY -> daily.wind
+            else -> wind
+        }
+
+    /** The light and the weather now. Lessons are flown in clear air, because some of them are about finding things. */
+    internal val lightNow: Daylight
+        get() = if (activity == Activity.DAILY) daily.light else light
+    internal val weatherNow: Weather
+        get() = when (activity) {
+            Activity.SCHOOL -> Weather.CLEAR
+            Activity.DAILY -> daily.weather
+            else -> weather
+        }
+
+    /** The gates and targets of this flight. */
+    internal val course: Course
+        get() = if (activity == Activity.DAILY) daily.course else courseOf(map)
+
+    /** Lessons and the daily challenge bring their own map, wind and weather. */
+    val setsItsOwnScene: Boolean
+        get() = activity == Activity.SCHOOL || activity == Activity.DAILY
 
     val remoteDriving: Boolean
         get() = pace == Pace.LIVE || pace == Pace.SLOW
@@ -518,14 +567,15 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
             sound.cue(Cue.CRASH)
             return
         }
-        if (activity == Activity.GATES && !simulator.onGround && flyGates(dt, before)) return
+        if ((activity == Activity.GATES || activity == Activity.DAILY && !race.done) && !simulator.onGround && flyGates(dt, before)) return
         if (activity == Activity.SCHOOL && flyLesson(dt)) return
         if (stage == Stage.TAKING_OFF) return
         secondsOnGround = if (simulator.onGround) secondsOnGround + dt else 0.0
-        if (activity == Activity.LANDING && secondsOnGround > STANDS_S && landOnTarget()) return
+        val lands = activity == Activity.LANDING || activity == Activity.DAILY && race.done
+        if (lands && secondsOnGround > STANDS_S && landOnTarget()) return
         // Next to a target, the pilot gets a moment to lift off and try again.
         val school = activity == Activity.SCHOOL
-        val missed = (activity == Activity.LANDING || school) && stage == Stage.FLYING && !returnHome
+        val missed = (lands || school) && stage == Stage.FLYING && !returnHome
         if (missed && secondsOnGround > STANDS_S) {
             say(if (school) "Not done yet. Lift off and carry on." else "Not on the target. Lift off and try again.")
         }
@@ -542,11 +592,35 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     private fun flyGates(dt: Double, before: Spot): Boolean {
         val passed = race.fly(dt, before, spot())
         raceSeconds = race.seconds.toFloat()
+        recorder.add(raceSeconds, spot(), aircraft.yawDeg)
         if (!passed) return false
+        recorder.gate(raceSeconds)
+        split = rival?.gateSeconds?.getOrNull(nextGoal)?.let { raceSeconds - it }
         nextGoal = race.next
-        sound.cue(if (race.done) Cue.FINISH else Cue.GOOD)
-        if (race.done) endFlight()
-        return race.done
+        val ends = race.done && activity == Activity.GATES
+        sound.cue(if (ends) Cue.FINISH else Cue.GOOD)
+        if (race.done) keepTrack()
+        if (ends) endFlight() else if (race.done) say("All gates in ${raceClock(raceSeconds)}. Now land on the pad.")
+        return ends
+    }
+
+    /** The next race is against this one, if it was quicker than the one before. */
+    private fun keepTrack() {
+        val track = recorder.track() ?: return
+        if (track.seconds < (rival?.seconds ?: Float.MAX_VALUE)) tracks.save(trackName, trackDay, track)
+    }
+
+    private val trackName: String
+        get() = if (activity == Activity.DAILY) "daily" else "gates_${map.name}"
+    private val trackDay: Long
+        get() = if (activity == Activity.DAILY) daily.day.toEpochDay() else 0L
+
+    /** The pilot's own best race so far, flying along. Null when there is none, and next to the camera. */
+    internal fun ghostFor(eye: AircraftState): AircraftState? {
+        if (!ghosts || screen != Screen.FLIGHT || mapOpen || race.done || stage == Stage.PARKED || stage == Stage.CRASHED) return null
+        val then = rival?.at(race.seconds.toFloat()) ?: return null
+        if (then.at.distance(eye.x, eye.y, eye.z) < GHOST_ROOM) return null
+        return AircraftState.start().copy(x = then.at.x, y = then.at.y, z = then.at.z, yawDeg = then.yawDeg)
     }
 
     /** True when that was the end of the lesson, and while the drone stands on a target it has landed on. */
@@ -572,7 +646,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         val points = landings.land(spot()) ?: return false
         standsOnTarget = true
         landingPoints = landings.points
-        nextGoal = landings.next
+        nextGoal = (if (activity == Activity.DAILY) race.gates.size else 0) + landings.next
         sound.cue(if (landings.done) Cue.FINISH else Cue.GOOD)
         if (landings.done) {
             simulator.stopMotors()
@@ -635,6 +709,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         val used = (if (activity == Activity.SCHOOL) mission.charge else 1.0) - battery.charge
         val ended = log.summary(used, simulator.crash, prefs.getFloat(LONGEST, 0f))
             .copy(challenge = challengeResult(), lesson = lessonResult())
+        dailyResult = dailyResult()
         summary = ended
         if (ended.isLongest) prefs.edit().putFloat(LONGEST, ended.longestSeconds).apply()
     }
@@ -652,6 +727,33 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         if (isBest) prefs.edit().putFloat(key, value).apply()
         return ChallengeResult(activity, value, if (isBest) value else before, isBest)
     }
+
+    /** Today's best score stays, and the days in a row with a finished flight are counted. */
+    private fun dailyResult(): DailyResult? {
+        if (activity != Activity.DAILY || !landings.done) return null
+        val seconds = race.seconds.toFloat()
+        val score = daily.score(seconds, landings.points)
+        val today = daily.day.toEpochDay()
+        val last = prefs.getLong(DAILY_DAY, -1L)
+        val before = if (last == today) prefs.getInt(DAILY_BEST, 0) else 0
+        val streak = when (last) {
+            today -> prefs.getInt(DAILY_STREAK, 1)
+            today - 1 -> prefs.getInt(DAILY_STREAK, 0) + 1
+            else -> 1
+        }
+        val edit = prefs.edit().putLong(DAILY_DAY, today).putInt(DAILY_STREAK, streak)
+        if (score > before) edit.putInt(DAILY_BEST, score)
+        edit.apply()
+        return DailyResult(daily, score, seconds, landings.points, best = maxOf(score, before), isBest = score > before, streak = streak)
+    }
+
+    /** Today's best score, or null before the first finished flight of the day. */
+    internal val dailyBest: Int?
+        get() = prefs.getInt(DAILY_BEST, 0).takeIf { it > 0 && prefs.getLong(DAILY_DAY, -1L) == daily.day.toEpochDay() }
+
+    /** Days in a row, up to today or yesterday. */
+    internal val dailyStreak: Int
+        get() = if (daily.day.toEpochDay() - prefs.getLong(DAILY_DAY, -9L) in 0L..1L) prefs.getInt(DAILY_STREAK, 0) else 0
 
     /** Keeps the most stars a lesson has brought. The tutorial only remembers that it was finished. */
     private fun lessonResult(): LessonResult? {
@@ -728,8 +830,22 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openChoice() {
+        meetToday()
         reset()
         screen = Screen.CHOOSE
+    }
+
+    /** A new day brings a new challenge, but never in the middle of a flight. */
+    private fun meetToday() {
+        val next = Daily.of(today())
+        if (next === daily) return
+        daily = next
+        if (activity == Activity.DAILY) useScene()
+    }
+
+    fun selectGhosts(on: Boolean) {
+        ghosts = on
+        prefs.edit().putBoolean(GHOSTS, on).apply()
     }
 
     /** The pilot's answer to whether flying is new. Beginners go straight to their first lesson. */
@@ -745,14 +861,18 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     internal fun selectMission(next: Mission) {
         if (!isOpen(next)) return
         mission = next
-        useSchool()
+        useScene()
         simulator.reset()
         park()
     }
 
-    /** The lesson's map and wind, or the pilot's own again after the flight school. */
-    private fun useSchool() {
-        val wanted = if (activity == Activity.SCHOOL) mission.map else saved("map", FlightMap.NEIGHBOURHOOD)
+    /** The map and wind that the flight brings along, or else the pilot's own. */
+    private fun useScene() {
+        val wanted = when (activity) {
+            Activity.SCHOOL -> mission.map
+            Activity.DAILY -> daily.map
+            else -> saved("map", FlightMap.NEIGHBOURHOOD)
+        }
         if (wanted != map) {
             map = wanted
             useWorld()
@@ -881,10 +1001,6 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         save("weather", next)
     }
 
-    /** Lessons are flown in clear air, because some of them are about finding things. */
-    internal val weatherNow: Weather
-        get() = if (activity == Activity.SCHOOL) Weather.CLEAR else weather
-
     internal fun selectView(next: ViewFrom) {
         viewFrom = next
         chase.reset(aircraft.yawDeg)
@@ -900,10 +1016,11 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectActivity(next: Activity) {
         if (next == activity) return
+        daily = Daily.of(today())
         activity = next
         save("activity", next)
         if (next == Activity.SCHOOL) mission = Mission.entries.firstOrNull { isOpen(it) && !isDone(it) } ?: Mission.TUTORIAL
-        useSchool()
+        useScene()
         reset()
     }
 
@@ -1060,7 +1177,10 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         log.clear()
         flash = 0f
         life = Life.of(map, activity)
-        val course = courseOf(map)
+        recorder = TrackRecorder()
+        rival = if (activity == Activity.GATES || activity == Activity.DAILY) tracks.load(trackName, trackDay, course.gates.size) else null
+        split = null
+        dailyResult = null
         race = GateRace(course.gates)
         landings = LandingRun(course.targets)
         lesson = LessonRun(if (activity == Activity.SCHOOL) mission.steps else emptyList())
@@ -1077,8 +1197,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun selectMap(next: FlightMap) {
-        // A lesson belongs to its map.
-        if (next == map || activity == Activity.SCHOOL) return
+        // A lesson belongs to its map, and so does today's challenge.
+        if (next == map || setsItsOwnScene) return
         map = next
         save("map", next)
         useWorld()
@@ -1120,7 +1240,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         pilot = prefs.getString(PILOT, null).orEmpty()
         useWorld()
         if (activity == Activity.SCHOOL) mission = Mission.entries.firstOrNull { isOpen(it) && !isDone(it) } ?: Mission.TUTORIAL
-        useSchool()
+        useScene()
         reset()
     }
 
@@ -1133,6 +1253,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         graphics = saved("graphics", Graphics.AUTO)
         light = saved("light", Daylight.DAY)
         weather = saved("weather", Weather.CLEAR)
+        ghosts = prefs.getBoolean(GHOSTS, true)
         physicsMode = saved("phys_mode", PhysicsMode.NORMAL)
         if (physicsMode != PhysicsMode.ATTI) mode = speedOf(physicsMode)
         loadParams()
@@ -1238,6 +1359,13 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     internal companion object {
         /** The pad is in the middle of every map. */
         private const val PAD_EAST = 0.0
+        private const val DAILY_DAY = "daily_day"
+        private const val DAILY_BEST = "daily_best"
+        private const val DAILY_STREAK = "daily_streak"
+        private const val GHOSTS = "ghosts"
+
+        /** Closer than this, the ghost would fill the picture. */
+        private const val GHOST_ROOM = 2.5f
         private const val PAD_NORTH = 0.0
         private const val NOTICE_MS = 6000L
         private const val STALL_MS = 250L

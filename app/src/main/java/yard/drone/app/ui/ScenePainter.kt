@@ -49,6 +49,8 @@ internal class Shot(
     val zoom: Float = 1f,
     /** Cars, people, boats and birds. */
     val life: List<Pose> = emptyList(),
+    /** Where the pilot's best race was at this moment. */
+    val ghost: AircraftState? = null,
 )
 
 /**
@@ -100,6 +102,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     private var goalsUp: List<Placed> = emptyList()
     private var body: Placed? = null
     private var props: List<Placed> = emptyList()
+    private var ghost: List<Placed> = emptyList()
     private val crowd = Crowd(engine, scene, land.defaultInstance, { LifeModels.all }, buffers = ::buffersOf)
     private val beams = Crowd(engine, scene, glow.defaultInstance, { listOf(beamFaces()) }, isLight = true, buffers = ::buffersOf)
 
@@ -302,6 +305,23 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         }
     }
 
+    /** Solid, so that it shows against a bright sky, and glowing, so that it shows at night. */
+    private fun showGhost(craft: AircraftState?) {
+        if (craft == null) {
+            for (part in ghost) scene.removeEntity(part.entity)
+            return
+        }
+        if (ghost.isEmpty()) {
+            val part = meshOf(ghostFaces(), castsShadow = false)
+            ghost = listOf(place(part), place(part, glow, LIGHT_LAYER))
+        }
+        val at = placeOnCraft(craft)
+        for (part in ghost) {
+            if (!scene.hasEntity(part.entity)) add(part)
+            engine.transformManager.setTransform(engine.transformManager.getInstance(part.entity), at)
+        }
+    }
+
     fun use(next: Sharpness) {
         asked = next
         val best = next.effects == Effects.ALL
@@ -375,6 +395,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         camera.setProjection(Math.toDegrees(fovAt(shot.zoom)), width.toDouble() / height, NEAR, FAR, Camera.Fov.HORIZONTAL)
         val at = cameraAxes(shot.eye)
         showDrone(shot.drone.takeIf { placed.isNotEmpty() }, shot.propSpeed, seconds)
+        showGhost(shot.ghost.takeIf { placed.isNotEmpty() })
         showSmall(at.eye, shot.zoom)
         crowd.show(if (placed.isEmpty()) emptyList() else shot.life)
         beams.show(if (air.isDark && placed.isNotEmpty()) shot.life.filter { it.shines } else emptyList())
@@ -469,6 +490,8 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         body = null
         props.forEach(::remove)
         props = emptyList()
+        ghost.forEach(::remove)
+        ghost = emptyList()
     }
 
     private fun add(part: Placed) = scene.addEntity(part.entity)

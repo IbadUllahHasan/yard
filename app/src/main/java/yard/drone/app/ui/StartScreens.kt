@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
@@ -172,11 +173,15 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
                 for ((activity, wide) in ActivityChips) {
-                    OptionChip(activity.label, activity == model.activity, Modifier.weight(wide)) { model.selectActivity(activity) }
+                    OptionChip(if (activity == Activity.LANDING) "Landing" else activity.label, activity == model.activity, Modifier.weight(wide)) { model.selectActivity(activity) }
                 }
             }
             if (model.activity == Activity.SCHOOL) {
                 School(model)
+                return@Column
+            }
+            if (model.activity == Activity.DAILY) {
+                Today(model)
                 return@Column
             }
             SideHeading("Map")
@@ -247,7 +252,32 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
 }
 
 /** The widths fit the words. */
-private val ActivityChips = listOf(Activity.SCHOOL to 1.06f, Activity.FREE to 0.87f, Activity.GATES to 0.81f, Activity.LANDING to 1.39f)
+private val ActivityChips = listOf(Activity.DAILY to 0.62f, Activity.SCHOOL to 1.1f, Activity.FREE to 0.95f, Activity.GATES to 0.88f, Activity.LANDING to 0.75f)
+
+/** Today's challenge, and how it went so far. */
+@Composable
+private fun Today(model: YardViewModel) {
+    val daily = model.daily
+    val best = model.dailyBest
+    Row(
+        Modifier.padding(top = 10.dp).background(Panel, RoundedCornerShape(12.dp)).padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(150.dp).clip(RoundedCornerShape(8.dp))) { drawCourse(daily) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(daily.title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text("${daily.about}.", color = Color.White)
+            Text(
+                "${Daily.GATES} gates, then a landing on the pad. Everyone gets the same flight today, and a new one tomorrow.",
+                color = Color(0xFFC5D0D8),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(if (best == null) "Not flown yet today." else "Your best today: $best points", color = StarGold, fontWeight = FontWeight.Bold)
+            if (model.dailyStreak > 1) Text("${model.dailyStreak} days in a row", color = Color.White, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
 
 /** All flights of the flight school. Jobs that need more stars are dim, and say how many. */
 @Composable
@@ -302,7 +332,7 @@ internal fun mapLine(map: FlightMap, activity: Activity, best: Float?): String =
     Activity.FREE -> builtWorld(map).note
     Activity.GATES -> "${courseOf(map).gates.size} gates against the clock. " +
         if (best == null) "No time set here yet." else "Your best here: ${raceClock(best)}."
-    Activity.SCHOOL -> ""
+    Activity.SCHOOL, Activity.DAILY -> ""
     Activity.LANDING -> "${courseOf(map).targets.size} landings, up to ${LandingRun.MOST} points each. " +
         if (best == null) "No points set here yet." else "Your best here: ${best.toInt()} points."
 }
@@ -331,7 +361,7 @@ private fun MapCard(map: FlightMap, selected: Boolean, modifier: Modifier, onCli
 /** Wide enough to show the lake, the coast and the whole city. */
 private const val CARD_HALF_METERS = 170f
 
-private val OnThePad = AircraftState.start().copy(y = 0f)
+internal val OnThePad = AircraftState.start().copy(y = 0f)
 
 /** Darkens the left side, where the words are, and leaves the view on the right. */
 @Composable

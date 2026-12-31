@@ -318,21 +318,11 @@ class SchoolTest {
         return Spot(step.at.x + (x - step.at.x) / away * out, step.at.y + step.within * 0.35f, step.at.z + (z - step.at.z) / away * out)
     }
 
-    /** Room around a point, the land and the water included. */
-    private class Room(map: FlightMap) {
-        private val world = builtWorld(map)
-        private val near = ObstacleGrid(world.obstacles)
-        fun at(p: Spot): Float {
-            val low = maxOf(world.terrain.height(p.x.toDouble(), p.z.toDouble()), world.terrain.water ?: -999.0)
-            return minOf(p.y - low, near.at(p.x.toDouble(), p.z.toDouble()).minOfOrNull { it.distance(p.x.toDouble(), p.z.toDouble(), p.y.toDouble()) } ?: 9.0).toFloat()
-        }
-    }
-
     @Test
     fun ringsHaveRoomAndAStraightWayFromOneToTheNext() {
         val wrong = ArrayList<String>()
         for (mission in Mission.entries) {
-            val room = Room(mission.map)
+            val room = Clearance(builtWorld(mission.map))
             var from: Spot? = Spot(0f, 1.2f, 0f)
             for ((i, step) in mission.steps.withIndex()) {
                 val at = when (step) {
@@ -360,7 +350,7 @@ class SchoolTest {
     fun whoeverIsLostCanBeSeenFromTheAir() {
         for (mission in Mission.entries) for (step in mission.steps) {
             if (step !is Step.Look || step.lost == null) continue
-            val room = Room(mission.map)
+            val room = Clearance(builtWorld(mission.map))
             // From every side, 20 m away and 12 m up, nothing is in between.
             for (k in 0 until 8) {
                 val a = Math.PI * k / 4

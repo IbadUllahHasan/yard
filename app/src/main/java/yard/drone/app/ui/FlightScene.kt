@@ -158,6 +158,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         zoom: Float = 1f,
         filming: Boolean = false,
         life: List<Pose> = emptyList(),
+        ghost: AircraftState? = null,
     ) {
         val chain = swapChain ?: return
         if (!uiHelper.isReadyToRender) return
@@ -167,7 +168,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         val height = surface.height
         if (height < 1) return
         if (firstNanos == 0L) firstNanos = frameNanos
-        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life)
+        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life, ghost)
         this.pictureWidth = width
         // Starts over long before a phone's arithmetic gets coarse.
         val clock = ((frameNanos - firstNanos) / 1_000_000L % 600_000L) / 1000f
@@ -249,7 +250,7 @@ internal class FlightScene private constructor(context: Context, private val eng
 
 /** The flight picture for as long as the screen is up. Maps and the sky are worked out off the main thread. */
 @Composable
-internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weather, graphics: Graphics, activity: Activity, mission: Mission, nextGoal: Int): FlightScene? {
+internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weather, graphics: Graphics, course: Course, activity: Activity, mission: Mission, nextGoal: Int): FlightScene? {
     val context = LocalContext.current
     val scene = remember { FlightScene.create(context) }
     val goal by rememberUpdatedState(nextGoal)
@@ -274,10 +275,10 @@ internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weath
         scene.painter.show(parts, water, pools, world.waterLevel, world.mirrorHeight)
         ready = true
     }
-    LaunchedEffect(scene, map, activity, mission, ready) {
+    LaunchedEffect(scene, map, course, activity, mission, ready) {
         // A ring on its own in an empty sky would look odd.
         if (scene == null || !ready) return@LaunchedEffect
-        val parts = withContext(Dispatchers.Default) { goalParts(map, activity, mission) }
+        val parts = withContext(Dispatchers.Default) { goalParts(map, course, activity, mission) }
         scene.painter.showGoals(parts)
         snapshotFlow { goal }.collect(scene.painter::markGoal)
     }
@@ -286,16 +287,18 @@ internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weath
 }
 
 /** Each gate or target of a challenge as the next one, and as one that comes later. */
-internal fun goalParts(map: FlightMap, activity: Activity, mission: Mission = Mission.TUTORIAL): List<Pair<MeshPart?, MeshPart?>> {
+internal fun goalParts(map: FlightMap, course: Course, activity: Activity, mission: Mission = Mission.TUTORIAL): List<Pair<MeshPart?, MeshPart?>> {
     fun both(faces: (Boolean) -> List<WorldFace>) = meshOf(faces(true), castsShadow = true) to meshOf(faces(false), castsShadow = true)
     return when (activity) {
         Activity.FREE -> emptyList()
         // One at a time, so that a beginner sees only where to go now.
         Activity.SCHOOL -> mission.steps.mapIndexed { i, _ -> stepFaces(mission, i)?.let { meshOf(it, castsShadow = true) } to null }
-        Activity.GATES -> courseOf(map).gates.map { gate -> both { gateFaces(gate, it) } }
+        Activity.GATES -> course.gates.map { gate -> both { gateFaces(gate, it) } }
+        // The pad at the end is plain to see.
+        Activity.DAILY -> course.gates.map { gate -> both { gateFaces(gate, it) } } + (null to null)
         Activity.LANDING -> {
             val world = builtWorld(map)
-            courseOf(map).targets.map { target -> both { targetFaces(target, it, world::floorAt) } }
+            course.targets.map { target -> both { targetFaces(target, it, world::floorAt) } }
         }
     }
 }

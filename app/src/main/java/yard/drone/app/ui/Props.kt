@@ -139,6 +139,19 @@ internal fun droneFaces(): List<WorldFace> {
     return faces
 }
 
+/** The pilot's best race, larger than life so that it can be seen from far behind. */
+internal fun ghostFaces(): List<WorldFace> {
+    val still = MOTOR_SPOTS.flatMap { (x, z) ->
+        propFaces().map { face -> face.copy(pts = face.pts.map { Vec3(it.x + x, it.y + PROP_HEIGHT, it.z + z) }) }
+    }
+    return (droneFaces() + still).map { face ->
+        face.copy(pts = face.pts.map { Vec3(it.x * GHOST_SIZE, it.y * GHOST_SIZE, it.z * GHOST_SIZE) }, color = GhostBlue, finish = Finish.MATTE, colors = null)
+    }
+}
+
+private const val GHOST_SIZE = 2.6f
+private val GhostBlue = Color(0xFF35C8FF)
+
 /** One propeller around the origin. */
 internal fun propFaces(): List<WorldFace> {
     val b = WorldBuilder()

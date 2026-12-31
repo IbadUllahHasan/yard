@@ -5,7 +5,10 @@ import yard.drone.app.sim.Gate
 import yard.drone.app.sim.Spot
 
 /** The gates and the landing targets of a map, in the order they are flown. */
-internal class Course(val gates: List<Gate>, val targets: List<Spot>)
+internal class Course(val gates: List<Gate>, val targets: List<Spot>) {
+    /** All of them in a row, for the daily challenge. */
+    val stops: List<Spot> = gates.map { it.at } + targets
+}
 
 /** Each on its own, because a course needs its map to be built. */
 private val courses = FlightMap.entries.associateWith { map ->

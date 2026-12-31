@@ -45,8 +45,9 @@ internal fun HomeMenu(model: YardViewModel) {
             )
             MenuRow("Keep flying", main = true, model::closeHomeMenu, Modifier.firstForPad(model))
             MenuRow("Start again", main = false, model::reset)
-            // A lesson belongs to its map.
-            MenuRow(if (model.activity == Activity.SCHOOL) "Change lesson" else "Change map", main = false, model::openChoice)
+            // A lesson belongs to its map, and so does today's challenge.
+            val other = if (model.activity == Activity.SCHOOL) "Change lesson" else if (model.activity == Activity.DAILY) "Change flight" else "Change map"
+            MenuRow(other, main = false, model::openChoice)
             MenuRow("Main menu", main = false, model::leaveToWelcome)
         }
     }

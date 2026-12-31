@@ -1,6 +1,5 @@
 package yard.drone.app.ui
 
-import yard.drone.app.physics.ObstacleGrid
 import yard.drone.app.physics.PhysicsMode
 import yard.drone.app.physics.Presets
 import yard.drone.app.physics.bodyRadius
@@ -11,7 +10,6 @@ import yard.drone.app.sim.Spot
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,19 +19,6 @@ import org.junit.Test
 
 class CourseTest {
     private val body = Presets.of(PhysicsMode.NORMAL).bodyRadius().toFloat()
-
-    /** Room around a point, the land and the water included. */
-    private class Room(map: FlightMap) {
-        private val world = builtWorld(map)
-        private val near = ObstacleGrid(world.obstacles)
-        fun at(p: Spot): Float {
-            val x = p.x.toDouble()
-            val y = p.y.toDouble()
-            val z = p.z.toDouble()
-            val low = max(world.terrain.height(x, z), world.terrain.water ?: -999.0)
-            return minOf(y - low, near.at(x, z).minOfOrNull { it.distance(x, z, y) } ?: 9.0).toFloat()
-        }
-    }
 
     private fun between(a: Spot, b: Spot): List<Spot> {
         val steps = (a.distance(b.x, b.y, b.z) / 0.2f).toInt() + 1
@@ -47,7 +32,7 @@ class CourseTest {
     fun everyRaceCanBeFlownStraightFromGateToGate() {
         val wrong = ArrayList<String>()
         for (map in FlightMap.entries) {
-            val room = Room(map)
+            val room = Clearance(builtWorld(map))
             val gates = courseOf(map).gates
             assertTrue(gates.size >= 8)
             var from = Spot(0f, 1.2f, 0f)
@@ -102,7 +87,7 @@ class CourseTest {
         val wrong = ArrayList<String>()
         for (map in FlightMap.entries) {
             val world = builtWorld(map)
-            val room = Room(map)
+            val room = Clearance(builtWorld(map))
             for ((i, target) in courseOf(map).targets.withIndex()) {
                 if (world.terrain.isWater(target.x.toDouble(), target.z.toDouble()) && target.y < world.terrain.water!!) {
                     wrong += "$map target ${i + 1} is under water"
