@@ -72,7 +72,7 @@ class PadFlightTest {
         run(2.0)
         assertEquals(before, model.aircraft)
         repeat(8_000) { model.onTestPicture(16.7f, null) }
-        assertEquals(6, model.speedResults!!.size)
+        assertEquals(SpeedRun.ROUNDS.size, model.speedResults!!.size)
         model.closeSpeedTest()
         assertTrue("the flight still waits", model.paused && model.sidebarOpen)
     }

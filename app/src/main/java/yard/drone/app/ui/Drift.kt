@@ -34,7 +34,10 @@ internal class WaterDrift {
         }
     }
 
-    /** [east] and [south] are where these ripples go in calm air. The three cross each other. */
+    /**
+     * [east] and [south] are where these ripples go in calm air. The three cross each other. Longer waves are
+     * faster, as on real water: about 1.6 m/s for the longest in calm air and 3 in gusts.
+     */
     private class Layer(val perMeter: Double, val speed: Double, val east: Double, val south: Double, val cos: Double, val sin: Double)
 
     private companion object {
@@ -43,9 +46,9 @@ internal class WaterDrift {
         /** After this many ripples the pattern repeats. water.mat knows it too. */
         const val AROUND = 1024.0
         val LAYERS = listOf(
-            Layer(0.23, 0.87, 0.35, 0.22, 1.0, 0.0),
-            Layer(0.71, 0.46, -0.30, 0.28, 0.8, 0.6),
-            Layer(2.3, 0.39, 0.12, -0.40, 0.6, -0.8),
+            Layer(0.23, 4.0, 0.35, 0.22, 1.0, 0.0),
+            Layer(0.71, 2.4, -0.30, 0.28, 0.8, 0.6),
+            Layer(2.3, 1.5, 0.12, -0.40, 0.6, -0.8),
         )
     }
 }
