@@ -71,6 +71,7 @@ import yard.drone.app.sim.Activity
 import yard.drone.app.sim.AircraftState
 import yard.drone.app.sim.SpeedMode
 import yard.drone.app.sim.Spot
+import yard.drone.app.sim.Trouble
 import yard.drone.app.usb.LinkPhase
 import kotlin.math.PI
 import kotlin.math.abs
@@ -248,6 +249,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
                     val craft = model.aircraft
                     val eye = model.eye
                     if (model.flash > 0.01f) drawRect(NotConnectedRed, alpha = 0.5f * model.flash)
+                    if (model.trouble == Trouble.SIGNAL) drawNoSignal(model.raceSeconds)
                     if (model.blink > 0.01f) drawRect(Color.White, alpha = 0.7f * model.blink)
                     if (model.stage == Stage.PARKED || model.stage == Stage.CRASHED) return@Canvas
                     val fov = fovAt(model.zoom)

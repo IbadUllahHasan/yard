@@ -5,12 +5,14 @@ import yard.drone.app.sim.Finesse
 import yard.drone.app.sim.Lost
 import yard.drone.app.sim.Spot
 import yard.drone.app.sim.Step
+import yard.drone.app.sim.Trouble
 
-internal enum class Grade(val label: String) { TUTORIAL("Start here"), LESSON("Lessons"), JOB("Jobs") }
+internal enum class Grade(val label: String) { TUTORIAL("Start here"), LESSON("Lessons"), EMERGENCY("Emergencies"), JOB("Jobs") }
 
 /**
  * One flight of the flight school. The name keeps its stars in the preferences, so it must not change.
  * [needs] is how many stars open it, [par] the seconds for the second star, and [charge] the battery at the start.
+ * [troubles] are what goes wrong, by the number of the step.
  */
 internal enum class Mission(
     val grade: Grade,
@@ -22,6 +24,7 @@ internal enum class Mission(
     val needs: Int = 0,
     val wind: Wind = Wind.CALM,
     val charge: Double = 1.0,
+    val troubles: Map<Int, Trouble> = emptyMap(),
     private val plan: () -> List<Step>,
 ) {
     TUTORIAL(
@@ -111,6 +114,51 @@ internal enum class Mission(
                 Step.Reach("Climb over the roofs to the ring.", Spot(0f, 16f, 40f)),
                 Step.Reach("A little further.", Spot(-70f, 16f, 40f)),
                 Step.Land("Low battery. Fly home now, or tap Return home.", PAD, onPad = true),
+            )
+        },
+    ),
+    SIGNAL(
+        Grade.EMERGENCY, "Lost signal", "Behind the houses, the remote loses the drone. Stay calm, and don't fight it.",
+        FlightMap.NEIGHBOURHOOD, 90, Finesse.SMOOTH, needs = 3, troubles = mapOf(2 to Trouble.SIGNAL),
+        plan = {
+            listOf(
+                Step.Reach("Climb over the roofs to the ring.", Spot(0f, 16f, 32f)),
+                Step.Reach("Now west, behind the houses.", Spot(-60f, 16f, 32f)),
+                Step.Wait("No signal! Let go of the sticks. The drone stops, and then flies home by itself.", 9.0),
+                Step.Land("The signal is back. Let the drone land, or stop the return and land it yourself.", PAD, onPad = true),
+            )
+        },
+    ),
+    GUST(
+        Grade.EMERGENCY, "Sudden gust", "Calm air, and then a gust near the top of the houses. Get back in place.",
+        FlightMap.NEIGHBOURHOOD, 80, Finesse.CENTERED, needs = 3, troubles = mapOf(1 to Trouble.GUST),
+        plan = {
+            listOf(
+                Step.Hold("Fly into the ring and hold still.", Spot(0f, 12f, 25f), 3.0),
+                Step.Hold("A gust! Push against the wind, back into the ring, and hold for 6 s.", Spot(0f, 12f, 25f), 6.0),
+                Step.Land("It has passed. Land on the pad.", PAD, onPad = true),
+            )
+        },
+    ),
+    FAULT(
+        Grade.EMERGENCY, "Battery fault", "Far from home, most of the charge is gone at once. Pick the near spot, not the pad.",
+        FlightMap.NEIGHBOURHOOD, 75, Finesse.CENTERED, needs = 3, troubles = mapOf(2 to Trouble.BATTERY),
+        plan = {
+            listOf(
+                Step.Reach("Climb over the roofs to the ring.", Spot(0f, 16f, 36f)),
+                Step.Reach("On to the next one, far out in the west.", Spot(-74f, 14f, 36f)),
+                Step.Land("Battery fault! Home is too far. Land on the target in the garden, now.", courseOf(FlightMap.NEIGHBOURHOOD).targets[2]),
+            )
+        },
+    ),
+    ADRIFT(
+        Grade.EMERGENCY, "No GPS", "Between tall buildings the drone loses its satellites, and drifts with the breeze.",
+        FlightMap.CITY, 100, Finesse.SMOOTH, needs = 3, wind = Wind.BREEZE, troubles = mapOf(1 to Trouble.GPS, 2 to Trouble.GPS),
+        plan = {
+            listOf(
+                Step.Reach("Fly between the buildings to the ring.", Spot(0f, 9f, 34f)),
+                Step.Reach("No GPS! It coasts and drifts now. Small moves, always against the drift. Come back through the ring.", Spot(0f, 8f, 14f)),
+                Step.Land("Land it by hand on the pad. Return home needs GPS too.", PAD, onPad = true),
             )
         },
     ),

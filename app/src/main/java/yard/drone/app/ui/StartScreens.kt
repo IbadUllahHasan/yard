@@ -291,7 +291,7 @@ private fun School(model: YardViewModel) {
     )
     if (model.mission.graded) Text(starLine(model.mission), color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall)
     for (grade in Grade.entries) {
-        SideHeading(if (grade == Grade.JOB) "Jobs   you have $total ★" else grade.label)
+        SideHeading(if (grade == Grade.EMERGENCY || grade == Grade.JOB) "${grade.label}   you have $total ★" else grade.label)
         for (pair in Mission.entries.filter { it.grade == grade }.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
                 for (mission in pair) MissionRow(model, mission, total, Modifier.weight(1f))

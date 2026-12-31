@@ -257,7 +257,7 @@ private fun LessonStars(lesson: LessonResult, mission: Mission) {
         Text("You can fly. The lessons are next.", color = Color.White)
     }
     if (lesson.opened.isNotEmpty()) {
-        Text("New job: ${lesson.opened.joinToString()}", color = StarGold, fontWeight = FontWeight.Bold)
+        Text("Now open: ${lesson.opened.joinToString()}", color = StarGold, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -420,4 +420,19 @@ internal fun DrawScope.drawGoal(goal: Spot, eye: AircraftState, fov: Double) {
     }
     drawPath(mark, GoalOrange)
     drawPath(mark, Ink.copy(alpha = 0.55f), style = Stroke(2f))
+}
+
+/** The picture from the drone breaks up, and only the readouts are left. */
+internal fun DrawScope.drawNoSignal(seconds: Float) {
+    drawRect(Color(0xE0181C20))
+    // A new set of gray lines ten times a second.
+    val random = kotlin.random.Random((seconds * 10f).toInt())
+    repeat(60) {
+        val y = random.nextFloat() * size.height
+        drawRect(
+            Color.White.copy(alpha = 0.03f + 0.09f * random.nextFloat()),
+            topLeft = Offset(random.nextFloat() * size.width * 0.6f, y),
+            size = Size(size.width * (0.2f + random.nextFloat()), 1.dp.toPx() * (1f + 3f * random.nextFloat())),
+        )
+    }
 }

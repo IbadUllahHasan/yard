@@ -307,7 +307,7 @@ internal fun goalParts(map: FlightMap, course: Course, activity: Activity, missi
 internal fun stepFaces(mission: Mission, number: Int): List<WorldFace>? {
     val steps = mission.steps
     return when (val step = steps[number]) {
-        is Step.Rise, is Step.Tilt -> null
+        is Step.Rise, is Step.Tilt, is Step.Wait -> null
         // The ring to turn to is the one to fly through next.
         is Step.Turn -> if (steps.getOrNull(number + 1) is Step.Reach) stepFaces(mission, number + 1).takeIf { steps[number + 1].mark == step.toward } else null
         is Step.Reach, is Step.Hold -> ringFaces(mission, number)

@@ -11,6 +11,7 @@ import yard.drone.app.sim.LessonRun
 import yard.drone.app.sim.LessonView
 import yard.drone.app.sim.Spot
 import yard.drone.app.sim.Step
+import yard.drone.app.sim.Trouble
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -47,8 +48,8 @@ class SchoolTest {
         assertEquals(Mission.TUTORIAL, model.mission)
         assertEquals(Stage.PARKED, model.stage)
         assertTrue(yard().knowsPilot)
-        // Lessons are open from the start, and jobs are not.
-        assertEquals(Mission.entries.filter { it.grade != Grade.JOB }, Mission.entries.filter(model::isOpen))
+        // Lessons are open from the start. Emergencies and jobs are not.
+        assertEquals(Mission.entries.filter { it.grade < Grade.EMERGENCY }, Mission.entries.filter(model::isOpen))
         model.selectMission(Mission.HOUSE)
         assertEquals(Mission.TUTORIAL, model.mission)
     }
@@ -74,7 +75,7 @@ class SchoolTest {
             flyWell(Mission.HOVER)
             assertEquals(3, starCount())
             assertFalse(isOpen(Mission.HOUSE))
-            assertEquals(emptyList<String>(), summary!!.lesson!!.opened)
+            assertEquals(Mission.entries.filter { it.grade == Grade.EMERGENCY }.map { it.title }, summary!!.lesson!!.opened)
             flyWell(Mission.SQUARE)
             assertEquals(listOf("Film a house", "Check the crane"), summary!!.lesson!!.opened)
         }
@@ -241,11 +242,25 @@ class SchoolTest {
         assertEquals(wanted, mission)
         openFlight()
         takeOff()
+        flyTo(wanted, wanted.steps.size)
+        return raceSeconds
+    }
+
+    /** Flies the steps up to number [until]. */
+    private fun YardViewModel.flyTo(wanted: Mission, until: Int) {
         var last = Axes.center()
-        while (summary == null) {
+        var leanEast = 0f
+        var leanNorth = 0f
+        while (summary == null && nextGoal < until) {
             assertTrue("$wanted is stuck at step ${nextGoal + 1}, ${aircraft.x} ${aircraft.y} ${aircraft.z}", raceSeconds < 400f)
             val step = wanted.steps[nextGoal.coerceAtMost(wanted.steps.lastIndex)]
-            if (step is Step.Land && step.onPad) {
+            if (step is Step.Wait) {
+                last = Axes.center()
+                onTouch(last)
+                tick()
+                continue
+            }
+            if (step is Step.Land && step.onPad && trouble != Trouble.GPS) {
                 if (stage == Stage.FLYING && !returnHome) toggleReturnHome()
                 last = Axes.center()
                 onTouch(last)
@@ -262,9 +277,9 @@ class SchoolTest {
             }
             val goal = when (step) {
                 is Step.Rise -> Spot(a.x, step.height + 1f, a.z)
-                is Step.Turn, is Step.Tilt -> Spot(a.x, a.y, a.z)
+                is Step.Turn, is Step.Tilt, is Step.Wait -> Spot(a.x, a.y, a.z)
                 is Step.Look -> step.from ?: standoff(step, a.x, a.z)
-                is Step.Land -> if (hypot(step.at.x - a.x, step.at.z - a.z) < 0.3f) step.at.copy(y = step.at.y - 3f) else step.at.copy(y = step.at.y + 6f)
+                is Step.Land -> if (hypot(step.at.x - a.x, step.at.z - a.z) < if (trouble == Trouble.GPS) 1f else 0.3f) step.at.copy(y = step.at.y - 3f) else step.at.copy(y = step.at.y + 6f)
                 else -> step.mark!!
             }
             val yaw = Math.toRadians(a.yawDeg.toDouble())
@@ -273,8 +288,17 @@ class SchoolTest {
             val searching = step is Step.Look && step.from == null || step is Step.Land
             val high = if (searching && far > 25f) maxOf(goal.y, tallest(wanted.map, a.x, a.z, goal) + 4f) else goal.y
             val across = if (searching && far > 12f && a.y < high - 3f) 0f else 1f
-            val east = ((goal.x - a.x) * 0.55f - a.vx * 0.5f) * across / 10f
-            val north = ((goal.z - a.z) * 0.55f - a.vz * 0.5f) * across / 10f
+            var east = ((goal.x - a.x) * 0.55f - a.vx * 0.5f) * across / 10f
+            var north = ((goal.z - a.z) * 0.55f - a.vz * 0.5f) * across / 10f
+            if (trouble == Trouble.GPS) {
+                // Without position hold the sticks only lean the drone. The robot learns how much the wind takes.
+                val fasterEast = ((goal.x - a.x) * 0.4f).coerceIn(-3f, 3f) - a.vx
+                val fasterNorth = ((goal.z - a.z) * 0.4f).coerceIn(-3f, 3f) - a.vz
+                leanEast = (leanEast + fasterEast * 0.002f).coerceIn(-0.5f, 0.5f)
+                leanNorth = (leanNorth + fasterNorth * 0.002f).coerceIn(-0.5f, 0.5f)
+                east = fasterEast * 0.12f + leanEast
+                north = fasterNorth * 0.12f + leanNorth
+            }
             var turn = 0f
             if (look != null) {
                 val off = (Math.toDegrees(atan2((look.x - a.x).toDouble(), (look.z - a.z).toDouble())) - a.yawDeg + 540.0).mod(360.0) - 180.0
@@ -293,7 +317,7 @@ class SchoolTest {
             onTouch(last)
             tick()
         }
-        return raceSeconds
+        onTouch(Axes.center())
     }
 
     /** The top of the highest thing within 3 m of the straight way there. */
@@ -316,6 +340,56 @@ class SchoolTest {
         val away = hypot(x - step.at.x, z - step.at.z).coerceAtLeast(0.1f)
         val out = step.within * 0.6f
         return Spot(step.at.x + (x - step.at.x) / away * out, step.at.y + step.within * 0.35f, step.at.z + (z - step.at.z) / away * out)
+    }
+
+    @Test
+    fun anEmergencyTakesAwayWhatItSaysAndGivesItBack() {
+        val model = yard()
+        model.flyWell(Mission.HOVER)
+        model.openChoice()
+        model.selectMission(Mission.SIGNAL)
+        model.openFlight()
+        model.takeOff()
+        model.flyTo(Mission.SIGNAL, 2)
+        assertEquals(Trouble.SIGNAL, model.trouble)
+        // The sticks do nothing, and moving them only keeps the pilot waiting.
+        val at = model.aircraft
+        model.hold(Axes.center().copy(leftY = 1f), 2.0)
+        assertEquals(at.y, model.aircraft.y, 1.5f)
+        assertEquals("Let go of the sticks", model.lessonHint)
+        model.toggleReturnHome()
+        assertFalse(model.returnHome)
+        model.run(2.0)
+        assertTrue(model.returnHome)
+        model.run(10.0)
+        assertNull(model.trouble)
+        assertTrue(model.returnHome)
+
+        model.reset()
+        model.selectMission(Mission.FAULT)
+        model.takeOff()
+        model.flyTo(Mission.FAULT, 2)
+        assertTrue(model.charge < 0.08f)
+        assertNull(model.returnsInSeconds)
+        model.reset()
+        assertEquals(1f, model.charge, 0.001f)
+        assertNull(model.trouble)
+
+        model.selectMission(Mission.ADRIFT)
+        model.takeOff()
+        model.flyTo(Mission.ADRIFT, 1)
+        assertTrue(model.physicsParams.get(ParamId.VMAX).isNaN())
+        model.toggleReturnHome()
+        assertFalse(model.returnHome)
+        model.reset()
+        assertEquals(10.0, model.physicsParams.get(ParamId.VMAX), 0.0)
+
+        model.selectMission(Mission.GUST)
+        model.takeOff()
+        model.flyTo(Mission.GUST, 1)
+        assertEquals(10.0, model.physicsParams.get(ParamId.WIND_SPEED), 0.0)
+        model.reset()
+        assertEquals(0.0, model.physicsParams.get(ParamId.WIND_SPEED), 0.0)
     }
 
     @Test

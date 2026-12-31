@@ -11,6 +11,21 @@ import kotlin.math.sin
 /** What a hidden thing to search for looks like. */
 enum class Lost { HIKER, RAFT }
 
+/** What goes wrong in an emergency, for as long as a step lasts. */
+enum class Trouble {
+    /** The sticks no longer reach the drone, and after a moment it flies home by itself. */
+    SIGNAL,
+
+    /** A wind that comes out of nowhere. */
+    GUST,
+
+    /** Most of the charge is gone at once. */
+    BATTERY,
+
+    /** Nothing holds the drone in place. */
+    GPS,
+}
+
 /** One thing to do in a lesson. [mark] is where it happens, if the pilot is shown that. */
 sealed class Step(val text: String) {
     open val mark: Spot? get() = null
@@ -32,6 +47,9 @@ sealed class Step(val text: String) {
     class Hold(text: String, val at: Spot, val seconds: Double) : Step(text) {
         override val mark get() = at
     }
+
+    /** Let go of the sticks for [seconds] in a row. */
+    class Wait(text: String, val seconds: Double) : Step(text)
 
     /** Point the camera down to [degrees], where 0 is the horizon and −90 straight down. */
     class Tilt(text: String, val degrees: Float) : Step(text)
@@ -64,7 +82,7 @@ enum class Finesse(val label: String) {
 }
 
 /** Where the drone is and where it looks, as a lesson needs to know it. */
-data class LessonView(val at: Spot, val yawDeg: Float, val gimbalDeg: Float, val standing: Boolean)
+data class LessonView(val at: Spot, val yawDeg: Float, val gimbalDeg: Float, val standing: Boolean, val handsOff: Boolean = false)
 
 /** Counts one flight of a lesson, step by step. The clock starts at takeoff. */
 class LessonRun(val steps: List<Step>) {
@@ -116,6 +134,10 @@ class LessonRun(val steps: List<Step>) {
             keep(dt, there, step.seconds, showTime = true)
         }
         is Step.Tilt -> view.gimbalDeg <= step.degrees
+        is Step.Wait -> {
+            if (!view.handsOff) hint = "Let go of the sticks"
+            keep(dt, view.handsOff, step.seconds)
+        }
         is Step.Look -> {
             val away = view.at.distance(step.at.x, step.at.y, step.at.z)
             val centered = offLens(view, step.at) < CENTER_DEG

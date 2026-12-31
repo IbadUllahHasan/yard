@@ -100,6 +100,10 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     /** Each goal twice: as the next one, and as one that comes later. */
     private var goals: List<Pair<Placed?, Placed?>> = emptyList()
     private var goalsUp: List<Placed> = emptyList()
+
+    /** The bright ones once more, as light, because at night paint alone is dark. */
+    private var goalLights: List<Placed?> = emptyList()
+    private var goalNow = 0
     private var body: Placed? = null
     private var props: List<Placed> = emptyList()
     private var ghost: List<Placed> = emptyList()
@@ -187,6 +191,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         rain.defaultInstance.setParameter("color", light.horizon[0], light.horizon[1], light.horizon[2], if (light.isDark) 0.30f else 0.36f)
         if (light.rain) scene.addEntity(drops().entity) else shower?.let { scene.removeEntity(it.entity) }
         if (!light.isDark) for (pool in lamps) scene.removeEntity(pool.entity)
+        markGoal(goalNow)
         surroundings?.destroy()
         surroundings = null
         placeSun()
@@ -268,14 +273,18 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             next?.let(::remove)
             later?.let(::remove)
         }
+        goalLights.forEach { it?.let(::remove) }
+        goalLights = parts.map { (next, _) -> next?.let { place(it, glow, LIGHT_LAYER) } }
         goalsUp = emptyList()
         goals = parts.map { (next, later) -> next?.let(::place) to later?.let(::place) }
     }
 
     /** The goal at [next] is bright, the ones after it are plain, and the ones before it are gone. */
     fun markGoal(next: Int) {
+        goalNow = next
         for (goal in goalsUp) scene.removeEntity(goal.entity)
-        goalsUp = goals.drop(next).mapIndexedNotNull { i, (bright, plain) -> if (i == 0) bright else plain }
+        goalsUp = goals.drop(next).mapIndexedNotNull { i, (bright, plain) -> if (i == 0) bright else plain } +
+            listOfNotNull(goalLights.getOrNull(next).takeIf { air.isDark })
         goalsUp.forEach(::add)
     }
 

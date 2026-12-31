@@ -58,6 +58,7 @@ import yard.drone.app.sim.Spot
 import yard.drone.app.sim.Track
 import yard.drone.app.sim.TrackRecorder
 import yard.drone.app.sim.TrackShelf
+import yard.drone.app.sim.Trouble
 import yard.drone.app.usb.LinkPhase
 import java.io.File
 import java.time.LocalDate
@@ -154,6 +155,11 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     /** Seconds to go in this step of a lesson, or what is wrong. */
     var lessonHint by mutableStateOf<String?>(null)
         private set
+
+    /** What is wrong right now, in an emergency lesson. */
+    var trouble by mutableStateOf<Trouble?>(null)
+        private set
+    private var secondsLost = 0.0
 
     /** Sudden stick moves so far in this lesson. */
     var jolts by mutableIntStateOf(0)
@@ -274,6 +280,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A takeoff needs the left stick to have rested first, so a held stick cannot start the next flight. */
     private var stickRested = false
+    private var handsOff = false
     private var secondsOnGround = 0.0
 
     /** The drone has its points for this target and has not left it yet. */
@@ -400,6 +407,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         blink = (blink - dt / BLINK_S).coerceAtLeast(0f)
         val descend = stickBuf.throttle < -FIRM_STICK
         val before = spot()
+        handsOff = !stickBuf.moved()
         if (activity == Activity.SCHOOL && stage == Stage.FLYING && !returnHome) {
             lesson.feel(dt.toDouble(), stickBuf.pitch, stickBuf.roll, stickBuf.throttle, stickBuf.yaw)
             jolts = lesson.jolts
@@ -449,7 +457,13 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
                     (simulator.state.clearance > LIFTED && stickBuf.moved())
                 if (pilotTakesOver || !PadPilot.takeOff(simulator.state, physicsParams, stickBuf)) stage = Stage.FLYING
             }
-            Stage.FLYING -> if (returnHome) homeSticks() else shotPilot?.let { flyShot(it, dt) }
+            Stage.FLYING -> if (trouble == Trouble.SIGNAL) {
+                stickBuf.clear()
+                beepEvery(1.0, dt)
+                secondsLost += dt
+                if (!returnHome && secondsLost > SIGNAL_S) startReturn()
+                if (returnHome) homeSticks()
+            } else if (returnHome) homeSticks() else shotPilot?.let { flyShot(it, dt) }
             Stage.LANDING -> PadPilot.land(simulator.state, physicsParams, stickBuf)
             Stage.CRASHED -> stickBuf.clear()
         }
@@ -625,11 +639,12 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     /** True when that was the end of the lesson, and while the drone stands on a target it has landed on. */
     private fun flyLesson(dt: Double): Boolean {
-        val passed = lesson.fly(dt, LessonView(spot(), aircraft.yawDeg, gimbalDeg, secondsOnGround > STANDS_S))
+        val passed = lesson.fly(dt, LessonView(spot(), aircraft.yawDeg, gimbalDeg, secondsOnGround > STANDS_S, handsOff))
         raceSeconds = lesson.seconds.toFloat()
         lessonHint = lesson.hint
         if (!passed) return standsOnTarget
         nextGoal = lesson.next
+        meet(if (lesson.done) null else mission.troubles[nextGoal])
         notice = null
         standsOnTarget = secondsOnGround > STANDS_S
         sound.cue(if (lesson.done) Cue.FINISH else Cue.GOOD)
@@ -641,6 +656,23 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** True while the drone stands on a target. The motors stay on, unless it was the last one. */
+    /** Something goes wrong, or is over. */
+    private fun meet(next: Trouble?) {
+        if (next == trouble) return
+        trouble = next
+        secondsLost = 0.0
+        loadParams()
+        if (next == null) return
+        returnHome = false
+        sound.cue(Cue.BEEP)
+        if (next == Trouble.BATTERY) {
+            battery.fill(FAULT_CHARGE)
+            // The way home is longer than this charge, so the drone does not offer it.
+            pilotKeepsFlying = true
+            saidLow = true
+        }
+    }
+
     private fun landOnTarget(): Boolean {
         if (standsOnTarget) return true
         val points = landings.land(spot()) ?: return false
@@ -1128,6 +1160,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     /** With the remote flying, the screen can still stop a return, because a low battery may have started it. */
     fun toggleReturnHome() {
+        if (trouble == Trouble.SIGNAL) return
+        if (trouble == Trouble.GPS) return say("No GPS, so the drone cannot find the way home. Fly it by hand.")
         if (returnHome) returnHome = false else if (!remoteDriving) startReturn()
     }
 
@@ -1187,6 +1221,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         lessonHint = null
         jolts = 0
         standsOnTarget = false
+        meet(null)
         nextGoal = 0
         raceSeconds = 0f
         landingPoints = 0
@@ -1269,9 +1304,12 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadParams() {
-        physicsParams.load(physicsMode)
+        physicsParams.load(if (trouble == Trouble.GPS) PhysicsMode.ATTI else physicsMode)
         stickFeel.applyTo(physicsParams)
         windNow.applyTo(physicsParams)
+        if (trouble != Trouble.GUST) return
+        physicsParams.set(ParamId.WIND_SPEED, GUST_SPEED)
+        physicsParams.set(ParamId.GUST_SIGMA, GUST_SWING)
     }
 
     private fun applyPreset(next: PhysicsMode) {
@@ -1291,7 +1329,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
             simulator.ground,
         )
         if (move == ReturnPath.Move.GO) return false
-        val atti = physicsMode == PhysicsMode.ATTI || simulator.state.attiFallback
+        val atti = physicsMode == PhysicsMode.ATTI || trouble == Trouble.GPS || simulator.state.attiFallback
         if (move == ReturnPath.Move.CLIMB) {
             climbSticks(stickBuf, simulator.state, atti, simulator.obstacles)
         } else {
@@ -1363,6 +1401,12 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         private const val DAILY_BEST = "daily_best"
         private const val DAILY_STREAK = "daily_streak"
         private const val GHOSTS = "ghosts"
+
+        /** How long a drone hovers without a signal before it turns for home. */
+        private const val SIGNAL_S = 3.0
+        private const val FAULT_CHARGE = 0.075
+        private const val GUST_SPEED = 10.0
+        private const val GUST_SWING = 1.5
 
         /** Closer than this, the ghost would fill the picture. */
         private const val GHOST_ROOM = 2.5f
