@@ -195,7 +195,8 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         var showChangelog by remember { mutableStateOf(false) }
         var pictureWidth by remember { mutableIntStateOf(0) }
         var pictureHeight by remember { mutableIntStateOf(0) }
-        fun above() = viewFromAbove(model.map, model.aircraft, max(pictureWidth, 1).toFloat(), max(pictureHeight, 1).toFloat())
+        fun above() = viewFromAbove(model.map, model.aircraft, max(pictureWidth, 1).toFloat(), max(pictureHeight, 1).toFloat(),
+            model.goals().ifEmpty { listOfNotNull(model.goal()) })
         val picture = rememberFlightScene(model.map, model.lightNow, model.weatherNow, model.graphics, model.course, model.activity, model.mission, model.nextGoal)
         LaunchedEffect(picture) {
             while (isActive) {

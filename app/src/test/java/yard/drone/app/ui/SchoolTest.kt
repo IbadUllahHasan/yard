@@ -212,13 +212,15 @@ class SchoolTest {
     fun theBigMapHasNorthUpAndEverythingOnIt() {
         for (map in FlightMap.entries) for ((wide, tall) in listOf(2316f to 1080f, 1280f to 720f)) {
             val far = yard().aircraft.copy(x = -420f, y = 60f, z = 330f)
-            for (craft in listOf(yard().aircraft, far)) {
-                val eye = viewFromAbove(map, craft, wide, tall)
+            for (craft in listOf(yard().aircraft, far)) for (marks in listOf(emptyList(), courseOf(map).stops)) {
+                val eye = viewFromAbove(map, craft, wide, tall, marks)
                 val pad = onMap(Spot(0f, 0f, 0f), eye, wide, tall)
                 assertEquals(wide / 2f, pad.x, 0.5f)
                 assertEquals(tall / 2f, pad.y, 0.5f)
                 assertTrue(onMap(Spot(50f, 0f, 0f), eye, wide, tall).x > pad.x)
                 assertTrue(onMap(Spot(0f, 0f, 50f), eye, wide, tall).y < pad.y)
+                // In a race the city comes much closer, so that the numbers do not overlap.
+                if (map == FlightMap.CITY && craft !== far) assertEquals(marks.isEmpty(), eye.y > 500f)
                 val course = courseOf(map)
                 for (spot in course.gates.map { it.at } + course.targets + Spot(craft.x, craft.y, craft.z)) {
                     val at = onMap(spot, eye, wide, tall)

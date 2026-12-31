@@ -49,7 +49,7 @@ In the menus, move with the cross and pick with A. The sticks on the screen work
 - **Slider on the right edge:** tilts the camera.
 - **Cine, Normal, Sport:** slow, medium and fast.
 - **Return home:** climbs over anything in the way, flies back to the pad and lands.
-- **Small map:** tap it to see the whole map from above. Tap again to fly on. The flight waits meanwhile.
+- **Small map:** tap it to see the whole map from above, or the part with the gates and targets in a challenge. Tap again to fly on. The flight waits meanwhile.
 - **House button:** pauses the flight. Keep flying, start again, change the map or go to the main menu.
 - **Menu button:** pauses the flight and opens the settings.
 

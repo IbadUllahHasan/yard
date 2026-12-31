@@ -31,6 +31,7 @@ import yard.drone.app.sim.AircraftState
 import yard.drone.app.sim.Spot
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.tan
 
 /** How far from the pad each map is worth looking at, in meters. */
@@ -41,13 +42,18 @@ private fun reachOf(map: FlightMap): Float = when (map) {
     FlightMap.COAST -> 215f
 }
 
-/** Straight down on the pad with north up, from high enough to see the whole map and the drone. */
-internal fun viewFromAbove(map: FlightMap, craft: AircraftState, width: Float, height: Float): AircraftState {
+/**
+ * Straight down on the pad with north up, from high enough to see the whole map and the drone. With [marks] it comes
+ * as close as they allow, because their numbers would lie on top of each other in a picture of a whole city.
+ */
+internal fun viewFromAbove(map: FlightMap, craft: AircraftState, width: Float, height: Float, marks: List<Spot> = emptyList()): AircraftState {
     val reach = reachOf(map)
     val wide = tan(CAMERA_FOV_H_RADIANS / 2.0).toFloat()
     val tall = wide * height / width
     // The higher the drone, the closer it is to this camera, and the further out it appears.
-    val up = maxOf(reach / wide, reach / tall, craft.y + max((abs(craft.x) + 25f) / wide, (abs(craft.z) + 25f) / tall))
+    val whole = max(reach / wide, reach / tall)
+    val close = marks.maxOfOrNull { it.y + max((abs(it.x) + 30f) / wide, (abs(it.z) + 30f) / tall) } ?: whole
+    val up = maxOf(min(whole, close), craft.y + max((abs(craft.x) + 25f) / wide, (abs(craft.z) + 25f) / tall))
     return AircraftState.start().copy(x = 0f, y = up, z = 0f, yawDeg = 0f, gimbalDeg = -90f)
 }
 

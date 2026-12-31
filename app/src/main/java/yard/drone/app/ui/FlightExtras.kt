@@ -221,7 +221,7 @@ private fun SummaryCard(
             val next = if (lesson?.finished == true) model.nextMission() else null
             if (next != null) WhiteButton("Next: ${next.title}", { model.selectMission(next) })
             model.dailyResult?.let { ShareButton(it) }
-            if (next == null) WhiteButton("Fly again", model::reset) else DarkButton("Fly again", model::reset)
+            if (next == null && model.dailyResult == null) WhiteButton("Fly again", model::reset) else DarkButton("Fly again", model::reset)
             DarkButton(if (lesson == null) "Change flight" else "All lessons", model::openChoice)
         }
     }
