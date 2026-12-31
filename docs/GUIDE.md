@@ -5,15 +5,13 @@
 1. Turn the remote on. Leave the drone off.
 2. Unplug the short clamp cable. That one is for the usual flying app.
 3. Plug a USB-C data cable into the port on the bottom of the remote, between the sticks, and into your phone.
-4. Open Yard. It looks for the remote by itself, as long as it is on the screen. Allow USB access if Android asks.
+4. Open Yard, tap **I already fly** or **Start**, then tap **Not connected**. Allow USB access if Android asks.
 5. Tap **Fly** and move a stick. The stick on the screen should move with it, and the line should say **Live**.
 
 If it doesn't connect:
 
-- Use a data cable. Some cables only charge. Turn it around, or try another one.
-- If Android only offers charging, add a USB-C OTG adapter on the phone side. If the phone shows a notification about USB, open it and let the phone control the USB.
-- Close DJI Fly and other flying apps, then plug the remote in again.
-- Open **Set up and test**. It says whether your phone sees the remote, and **Share the report** adds the details that help to find the fault.
+- Use a data cable. Some cables only charge.
+- If Android only offers charging, add a USB-C OTG adapter on the phone side.
 - If the line says **Slow**, the remote is still in control. The sticks on the screen take over after a second with no messages from the remote.
 
 The phone does not charge from the remote.

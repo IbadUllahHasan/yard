@@ -36,14 +36,12 @@ import androidx.compose.ui.unit.dp
 import yard.drone.app.input.ControllerDesk
 import yard.drone.app.input.KnownPads
 import yard.drone.app.input.Learning
-import yard.drone.app.input.Pace
 import yard.drone.app.input.PadJob
 import yard.drone.app.input.Standing
 import yard.drone.app.input.Tally
 import yard.drone.app.input.buttonName
 import yard.drone.app.input.controllerReport
 import yard.drone.app.protocol.Axes
-import yard.drone.app.usb.LinkPhase
 
 /** On the left the controller shows that it works. On the right the pilot says what its buttons do. */
 @Composable
@@ -66,11 +64,7 @@ internal fun ControllerScreen(model: YardViewModel) {
             }
             Text(controllerName(desk), color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(controllerAdvice(desk), color = Quiet, style = MaterialTheme.typography.bodySmall)
-            if (desk.pad == null && !model.remoteDriving) Text(cableAdvice(desk, model.phase), color = Color.White, style = MaterialTheme.typography.bodySmall)
-            if (desk.pad == null && desk.remote == null) {
-                WhiteButton("Share the report", { context.share(model) })
-                return@Column
-            }
+            if (desk.pad == null && desk.remote == null) return@Column
             val now = if (model.remoteDriving) model.liveRemote else desk.axes
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 StickPicture(now.leftX, now.leftY)
@@ -171,20 +165,10 @@ internal fun controllerAdvice(desk: ControllerDesk): String {
     val pad = desk.pad
     return when {
         desk.remote != null -> "An RC-N1 has flown Yard. The RC-N2 and RC-N3 should work, but nobody has tried them yet. Push both sticks all the way round."
-        pad == null -> "Connect a gamepad with Bluetooth in your phone's settings, or with a cable. For a DJI remote, switch it on and plug a cable from its bottom port into your phone."
+        pad == null -> "Connect a gamepad with Bluetooth in your phone's settings, or with a cable. For a DJI remote, plug in its bottom port and tap Connect."
         KnownPads.standing(pad.vendor) == Standing.LIKELY -> "Should work. Push both sticks all the way round, and press each button once."
         else -> "Not tried yet. Push both sticks all the way round. If a direction is wrong, choose the sticks on the right."
     }
-}
-
-/** Says how far the DJI remote got, and what helps from there. */
-internal fun cableAdvice(desk: ControllerDesk, phase: LinkPhase): String = when {
-    desk.cable.isEmpty() ->
-        "Is a remote plugged in now? Then your phone can't see it. Turn the cable around, or try another one, because some only charge. " +
-            "A USB-C OTG adapter on the phone's side can help too. If your phone shows a notification about USB, open it and let the phone control the USB."
-    phase == LinkPhase.NoDevice || phase is LinkPhase.Failed ->
-        "Your phone sees the cable, but the sticks don't answer yet. Close DJI Fly and other flying apps, switch the remote off and on, and plug it in again."
-    else -> statusWord(phase, Pace.SILENT)
 }
 
 private fun Context.share(model: YardViewModel) {

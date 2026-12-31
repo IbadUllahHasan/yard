@@ -57,7 +57,7 @@ Push the **left stick** up to take off. It also climbs and turns. The **right st
 2. Unplug the short cable that normally goes to your phone.
 3. Plug the data cable into the port on the **bottom** of the remote, and into your phone.
 4. Open Yard. If Android asks for USB access, allow it.
-5. Tap **I already fly**, or **Start** if you've been here before. Yard finds the remote by itself in a few seconds.
+5. Tap **I already fly**, or **Start** if you've been here before. If the button on the right says **Not connected**, tap it.
 6. Tap **Fly**. When the label at the top left says **Live**, the remote is flying.
 
 | On the remote | In Yard |

@@ -6,8 +6,6 @@ The picture stays on the existing camera: y is up, and the ground is x/z. Flight
 
 `StickFrame` still normalizes the remote. Right on a stick is right for the aircraft, on the remote and on screen, with nothing to configure. `Controls.command` is still the blend. `YardViewModel.frame` reads that blend, steps `Simulator`, and writes an `AircraftState` for the picture. Gimbal rate stays on `Aircraft.shape` and `Aircraft.GIMBAL_RATE_DEG`. The DUML codec, USB session, and stick parser are unchanged.
 
-`RcLink` is the only type that talks to the USB manager. While Yard is on the screen it looks once a second, and `AutoConnect` decides whether to ask, open or rest. It lets go of the remote when Yard goes out of sight, so another app can have it. `PortProbe` asks every serial channel for the sticks. Each channel gets a connection of its own, because closing a channel closes its connection.
-
 `PadReader` is the only type that listens to Android's gamepad events. It hands a `Pad` with its axes, the axis values and the presses to the view model. `ControllerDesk` keeps the `PadSetup` for each model of pad, turns axis values into the same `Axes` the remote gives, and learns new buttons and sticks. In `Controls.choose` the remote comes first, then a gamepad with a stick pushed, then the screen. Presses that the flight does not take go on to Android, which moves through the menus with them. `ConnectPlan` leaves USB devices without a serial channel alone, so a gamepad on a cable stays with Android.
 
 ## Picture

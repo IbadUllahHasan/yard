@@ -12,7 +12,6 @@ import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import com.hoho.android.usbserial.driver.CdcAcmSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import yard.drone.app.input.RemoteId
@@ -36,7 +35,7 @@ sealed interface LinkPhase {
 
 /**
  * The only type that talks to Android's USB manager.
- * It finds the remote by itself, opens the bottom-port serial channel and reports stick axes.
+ * It opens the bottom-port serial channel and reports stick axes.
  */
 class RcLink(
     private val context: Context,
@@ -47,44 +46,22 @@ class RcLink(
     private val onCameraMode: () -> Unit = {},
     private val onRemote: (RemoteId) -> Unit = {},
     private val onButton: (Int) -> Unit = {},
-    private val onCable: (String) -> Unit = {},
 ) {
     private val usb = context.getSystemService(Context.USB_SERVICE) as UsbManager
     private val main = Handler(Looper.getMainLooper())
     private val actionPermission = "${context.packageName}.USB_PERMISSION"
 
-    /** One time that the channel is open. A new one never shares anything with the one before. */
-    private class Session(val key: String) {
-        @Volatile
-        var live = true
-        var worker: Thread? = null
-    }
-
-    private var session: Session? = null
-    private var visible = false
-
-    /** The reason stays on the screen while Yard tries again, instead of blinking. */
-    private var complained = false
-    private var inTop = false
-    private val auto = AutoConnect()
-
-    /** What the last search on the remote's channels brought, for the report. */
     @Volatile
-    private var channels = emptyList<ChannelLog>()
+    private var running = false
+    private var worker: Thread? = null
+    private var openPort: BytePort? = null
     private val functionEdge = PressEdge()
     private val cameraEdge = PressEdge()
-
-    private val looking = object : Runnable {
-        override fun run() {
-            look()
-            main.postDelayed(this, AutoConnect.LOOK_MS)
-        }
-    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             when (intent.action) {
-                actionPermission -> if (visible) look()
+                actionPermission -> connect()
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     stop()
                     publish(LinkPhase.NoDevice, Axes.center(), 0L)
@@ -106,88 +83,39 @@ class RcLink(
         }
     }
 
-    /** Yard is on the screen, so it looks for the remote until it has it. */
-    fun show() {
-        visible = true
-        main.removeCallbacks(looking)
-        if (canHost()) main.post(looking) else connect()
-    }
-
-    /** Lets go of the remote, so another app can have it. */
-    fun hide() {
-        visible = false
-        main.removeCallbacks(looking)
-        if (session == null) return
-        stop()
-        publish(LinkPhase.Probing, Axes.center(), 0L)
-    }
-
-    fun disconnect() {
-        auto.stop()
-        stop()
-        publish(LinkPhase.NoDevice, Axes.center(), 0L)
-    }
-
-    private fun stop() {
-        val old = session ?: return
-        session = null
-        old.live = false
-        old.worker?.join(500)
+    fun stop() {
+        running = false
+        worker?.join(500)
+        worker = null
+        openPort?.let { runCatching { it.close() } }
+        openPort = null
     }
 
     fun destroy() {
-        main.removeCallbacks(looking)
         stop()
         runCatching { context.unregisterReceiver(receiver) }
     }
 
-    /** The pilot asked for it, by a tap or by plugging the remote in. */
     fun connect() {
-        if (!canHost()) {
+        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) {
             publish(LinkPhase.Failed("This phone cannot be the USB host."), Axes.center(), 0L)
             return
         }
-        auto.pressed()
-        complained = false
-        look(asked = true)
-    }
-
-    private fun canHost() = context.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)
-
-    private fun look(asked: Boolean = false) {
         val raw = usb.deviceList.values.toList()
         val listed = raw.map { ConnectPlan.Device(it.vendorId, it.productId, it.deviceName, hasSerial(it)) }
         val permitted = raw.filter { usb.hasPermission(it) }.map { it.deviceName }.toSet()
-        val choice = ConnectPlan.decide(listed, permitted)
-        onCable(cable(raw, permitted))
-        if (choice == ConnectPlan.Choice.None) {
-            // The top of the remote takes the lead on the cable, and then the phone cannot ask for the sticks.
-            val top = !usb.accessoryList.isNullOrEmpty()
-            if (top && (asked || !inTop)) publish(LinkPhase.Failed(TOP_PORT), Axes.center(), 0L)
-            else if (!top && (asked || inTop)) publish(LinkPhase.NoDevice, Axes.center(), 0L)
-            inTop = top
-            complained = false
-            channels = emptyList()
-        } else {
-            inTop = false
-        }
-        when (val step = auto.next(choice, session?.live == true, SystemClock.elapsedRealtime())) {
-            AutoConnect.Step.Rest -> Unit
-            is AutoConnect.Step.Ask -> {
+        when (val choice = ConnectPlan.decide(listed, permitted)) {
+            ConnectPlan.Choice.None -> publish(LinkPhase.NoDevice, Axes.center(), 0L)
+            is ConnectPlan.Choice.Ask -> {
                 publish(LinkPhase.NeedsPermission, Axes.center(), 0L)
-                usb.requestPermission(raw.first { it.deviceName == step.device.key }, permissionIntent())
+                val device = raw.first { it.deviceName == choice.device.key }
+                usb.requestPermission(device, permissionIntent())
             }
-            is AutoConnect.Step.Open -> open(raw.first { it.deviceName == step.device.key })
+            is ConnectPlan.Choice.Ready -> {
+                val device = raw.first { it.deviceName == choice.device.key }
+                open(device)
+            }
         }
-    }
-
-    /** What the phone sees on its cable, without names or serial numbers. */
-    private fun cable(devices: List<UsbDevice>, permitted: Set<String>): String {
-        if (devices.isEmpty()) return if (usb.accessoryList.isNullOrEmpty()) "" else "the phone is the follower on this cable"
-        return devices.joinToString("; ") { device ->
-            val kinds = (0 until device.interfaceCount).joinToString("+") { "%02x".format(device.getInterface(it).interfaceClass) }
-            "%04x:%04x with %s, %s".format(device.vendorId, device.productId, kinds, if (device.deviceName in permitted) "allowed" else "not allowed")
-        } + channels.joinToString("") { "; " + it.line() }
     }
 
     private fun hasSerial(device: UsbDevice): Boolean = (0 until device.interfaceCount).any {
@@ -204,85 +132,91 @@ class RcLink(
 
     private fun open(device: UsbDevice) {
         stop()
-        val now = Session(device.deviceName)
-        session = now
-        val quiet = complained
-        if (!quiet) publish(LinkPhase.Probing, Axes.center(), 0L)
+        publish(LinkPhase.Probing, Axes.center(), 0L)
+        running = true
         onRemote(RemoteId(device.productName?.trim().orEmpty().ifEmpty { "USB remote" }, device.vendorId, device.productId))
-        now.worker = thread(name = "yard-usb", isDaemon = true) {
-            val end = runCatching { talk(device, now, quiet) }.getOrElse { "The cable stopped sending." }
-            main.post {
-                // Only the link in use may speak. An older one has nothing to say any more.
-                if (session !== now) return@post
-                session = null
-                now.live = false
-                complained = true
-                auto.failed(SystemClock.elapsedRealtime())
-                onUpdate(LinkPhase.Failed(end), Axes.center(), 0L)
+        worker = thread(name = "yard-usb", isDaemon = true) {
+            val connection = usb.openDevice(device)
+            if (connection == null) {
+                publish(LinkPhase.Failed("The phone did not open the controller."), Axes.center(), 0L)
+                return@thread
             }
+            val ports = CdcAcmSerialDriver(device).ports.map { serial ->
+                UsbBytePort(serial, connection)
+            }
+            if (ports.isEmpty()) {
+                publish(
+                    LinkPhase.Failed("No serial channel. Use the bottom USB-C port and a data cable."),
+                    Axes.center(),
+                    0L,
+                )
+                return@thread
+            }
+            publish(LinkPhase.Waiting, Axes.center(), 0L)
+            val hit = PortProbe.choose(ports)
+            if (!running) {
+                hit?.port?.close()
+                return@thread
+            }
+            if (hit == null) {
+                publish(
+                    LinkPhase.Failed("No stick messages. Leave the clamp cable unplugged and use the bottom port."),
+                    Axes.center(),
+                    0L,
+                )
+                return@thread
+            }
+            openPort = hit.port
+            val now = System.currentTimeMillis()
+            publish(LinkPhase.Connected, hit.axes, now)
+            readLoop(hit.port, now)
         }
     }
 
-    /** Runs until the link ends, and says why it did. */
-    private fun talk(device: UsbDevice, now: Session, quiet: Boolean): String {
-        val ports = CdcAcmSerialDriver(device).ports.map { UsbBytePort(it, usb, device) }
-        if (!quiet) say(now, LinkPhase.Waiting)
-        val logs = mutableListOf<ChannelLog>()
-        val hit = PortProbe.choose(ports, wanted = { now.live }, logs = logs)
-        channels = logs
-        if (hit == null) return NO_STICKS
-        try {
-            val at = System.currentTimeMillis()
-            say(now, LinkPhase.Connected, hit.axes, at)
-            return readLoop(hit.port, at, now)
-        } finally {
-            runCatching { hit.port.close() }
-        }
-    }
-
-    private fun readLoop(port: BytePort, firstAt: Long, session: Session): String {
+    private fun readLoop(port: BytePort, firstAt: Long) {
         val stream = DumlStream()
         val extras = ExtraButtons()
         var lastFrame = firstAt
         var lastSim = firstAt
-        while (session.live) {
+        while (running) {
             val now = System.currentTimeMillis()
-            if (now - lastFrame > QUIET_MS) return "The remote went quiet. Trying again."
-            if (now - lastFrame > 1000L && now - lastSim >= 1000L) {
-                port.write(Duml.simulatorMode())
-                lastSim = now
-            }
-            port.write(Duml.stickPoll())
-            port.write(Duml.buttonPoll())
-            // Read the stick reply and the button reply before the next
-            // poll. One short read used to return the 38-byte sticks and
-            // the next poll then discarded the 58-byte mode reply.
-            for (attempt in 0 until 6) {
-                val chunk = port.read(512, if (attempt == 0) 30 else 15)
-                if (chunk.isEmpty() || !session.live) break
-                for (frame in stream.push(chunk)) {
-                    StickFrame.flightMode(frame)?.let(::publishMode)
-                    StickFrame.returningHome(frame)?.let(::publishReturn)
-                    StickFrame.functionDown(frame)?.let { held ->
-                        if (functionEdge.rising(held)) publishFunction()
-                    }
-                    StickFrame.cameraModeDown(frame)?.let { held ->
-                        if (cameraEdge.rising(held)) publishCameraMode()
-                    }
-                    StickFrame.extraBits(frame)?.let { word ->
-                        for (button in extras.pressed(word)) main.post { onButton(button) }
-                    }
-                    val axes = StickFrame.parse(frame) ?: continue
-                    lastFrame = System.currentTimeMillis()
-                    say(session, LinkPhase.Connected, axes, lastFrame)
+            try {
+                if (now - lastFrame > 1000L && now - lastSim >= 1000L) {
+                    port.write(Duml.simulatorMode())
+                    lastSim = now
                 }
+                port.write(Duml.stickPoll())
+                port.write(Duml.buttonPoll())
+                // Read the stick reply and the button reply before the next
+                // poll. One short read used to return the 38-byte sticks and
+                // the next poll then discarded the 58-byte mode reply.
+                for (attempt in 0 until 6) {
+                    val chunk = port.read(512, if (attempt == 0) 30 else 15)
+                    if (chunk.isEmpty() || !running) break
+                    for (frame in stream.push(chunk)) {
+                        StickFrame.flightMode(frame)?.let(::publishMode)
+                        StickFrame.returningHome(frame)?.let(::publishReturn)
+                        StickFrame.functionDown(frame)?.let { held ->
+                            if (functionEdge.rising(held)) publishFunction()
+                        }
+                        StickFrame.cameraModeDown(frame)?.let { held ->
+                            if (cameraEdge.rising(held)) publishCameraMode()
+                        }
+                        StickFrame.extraBits(frame)?.let { word ->
+                            for (button in extras.pressed(word)) main.post { onButton(button) }
+                        }
+                        val axes = StickFrame.parse(frame) ?: continue
+                        lastFrame = System.currentTimeMillis()
+                        publish(LinkPhase.Connected, axes, lastFrame)
+                    }
+                }
+            } catch (_: Exception) {
+                if (!running) break
+                publish(LinkPhase.Failed("The cable stopped sending."), Axes.center(), 0L)
+                break
             }
         }
-        return "Disconnected."
-    }
-
-    private fun say(from: Session, phase: LinkPhase, axes: Axes = Axes.center(), atMs: Long = 0L) {
-        main.post { if (session === from) onUpdate(phase, axes, atMs) }
+        runCatching { port.close() }
     }
 
     private fun publish(phase: LinkPhase, axes: Axes, atMs: Long) {
@@ -304,23 +238,14 @@ class RcLink(
     private fun publishCameraMode() {
         main.post { onCameraMode() }
     }
-
-    private companion object {
-        /** A remote that was switched off can stay on the cable without a word. */
-        const val QUIET_MS = 3_000L
-        const val TOP_PORT = "The cable is in the top of the remote. Use the port at the bottom."
-        const val NO_STICKS = "No stick messages. Leave the clamp cable unplugged and use the bottom port."
-    }
 }
 
-/** Closing a channel closes its connection too, so every channel needs its own. */
 private class UsbBytePort(
     private val port: UsbSerialPort,
-    private val usb: UsbManager,
-    private val device: UsbDevice,
+    private val connection: android.hardware.usb.UsbDeviceConnection,
 ) : BytePort {
     override fun open() {
-        port.open(usb.openDevice(device) ?: throw IOException("the phone did not open the remote"))
+        port.open(connection)
         try {
             port.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
         } catch (_: Exception) {

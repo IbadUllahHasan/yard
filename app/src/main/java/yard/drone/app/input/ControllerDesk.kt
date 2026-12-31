@@ -56,9 +56,6 @@ class ControllerDesk(private val prefs: SharedPreferences) {
     var setup by mutableStateOf<PadSetup?>(null)
         private set
 
-    /** What the phone sees on its USB cable, for the report. Empty when it sees nothing. */
-    var cable by mutableStateOf("")
-
     /** The extra buttons of a DJI remote. Its Fn, camera and return buttons keep their jobs. */
     var remoteButtons by mutableStateOf(prefs.getString(REMOTE_KEY, null)?.let(PadSetup::parse)?.buttons.orEmpty())
         private set
@@ -261,7 +258,6 @@ fun controllerReport(desk: ControllerDesk, app: String, phone: String, android: 
         else -> "none"
     })
     appendLine("Phone: $phone, Android $android")
-    if (remote != null || pad == null) appendLine("Cable: " + desk.cable.ifEmpty { "the phone sees nothing on it" })
     appendLine("Sticks: " + if (test.sticksWork) "all eight directions work" else "not all directions reached the end")
     appendLine(test.directions.joinToString(", ") { (name, reach) -> "$name ${percent(reach)}" })
     appendLine("Camera tilt: up ${percent(test.tiltUp)}, down ${percent(test.tiltDown)}")
