@@ -12,7 +12,7 @@ android {
         applicationId = "yard.drone.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
+        versionCode = 18
         versionName = "3.0"
         manifestPlaceholders["appLabel"] = "@string/app_name"
     }
