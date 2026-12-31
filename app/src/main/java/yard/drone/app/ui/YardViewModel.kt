@@ -395,7 +395,6 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
             // What was said about the missing remote is over.
             if (hadRemote) notice = null
             hadRemote = true
-            prefs.edit().putBoolean(HAD_REMOTE, true).apply()
         }
         phase = next
         if (next is LinkPhase.NoDevice) controller.meet(null)
@@ -994,6 +993,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     /** The app went out of sight, so a drone in the air has to wait. */
     fun onHidden() {
         onScreen = false
+        // Not while flying, because nothing is saved then.
+        if (hadRemote) prefs.edit().putBoolean(HAD_REMOTE, true).apply()
         if (speedRun != null) closeSpeedTest()
         controller.rest()
         stopFilm()

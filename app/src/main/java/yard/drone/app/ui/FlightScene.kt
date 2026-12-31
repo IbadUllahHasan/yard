@@ -88,7 +88,7 @@ internal fun placeOnCraft(craft: AircraftState, part: Vec3 = Vec3(0f, 0f, 0f), s
  * Shows the flight picture on a surface that lies under the readouts, and keeps an eye on how fast it goes.
  * All calls come from the main thread. [destroy] has to be called at the end.
  */
-internal class FlightScene private constructor(context: Context, private val engine: Engine) {
+internal class FlightScene private constructor(context: Context, private val engine: Engine, private val starts: PictureStarts) {
     val surface = SurfaceView(context)
     val painter = ScenePainter(engine) { name ->
         val bytes = context.assets.open(name).use { it.readBytes() }
@@ -102,10 +102,14 @@ internal class FlightScene private constructor(context: Context, private val eng
     /** For the speed test, whatever the pilot has chosen. */
     private var forced: Sharpness? = null
 
+    /** Counted before this start, so 2 means that the last one failed. */
+    private val gentle = starts.failed > 1
+    private var drawn = 0
+
     /** Where Auto and High were the last time, so that they do not start with a struggle. */
     private val memory = context.getSharedPreferences("picture", Context.MODE_PRIVATE)
-    private val auto = AutoSharpness(AutoSharpness.STEPS, memory.getInt(AUTO_STEP, 0))
-    private val high = AutoSharpness(AutoSharpness.HIGH_STEPS, memory.getInt(HIGH_STEP, 0))
+    private val auto = AutoSharpness(AutoSharpness.STEPS, if (gentle) AutoSharpness.STEPS.lastIndex else memory.getInt(AUTO_STEP, 0))
+    private val high = AutoSharpness(AutoSharpness.HIGH_STEPS, if (gentle) AutoSharpness.HIGH_STEPS.lastIndex else memory.getInt(HIGH_STEP, 0))
 
     /** How the picture is drawn now. */
     var now by mutableStateOf(auto.now)
@@ -138,6 +142,8 @@ internal class FlightScene private constructor(context: Context, private val eng
             override fun onDetachedFromSurface() {
                 swapChain?.let { engine.destroySwapChain(it) }
                 swapChain = null
+                // Leaving early is not a failure.
+                starts.worked()
                 // The surface goes away when this returns, so nothing may still be drawing on it.
                 engine.flushAndWait()
             }
@@ -148,6 +154,8 @@ internal class FlightScene private constructor(context: Context, private val eng
             }
         }
         uiHelper.attachTo(surface)
+        // The light picture stays until it has proved to be smooth, also at the next start.
+        if (gentle) memory.edit().putInt(AUTO_STEP, auto.step).putInt(HIGH_STEP, high.step).apply()
         select(Graphics.AUTO)
     }
 
@@ -230,6 +238,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         if (!painter.draw(chain, frameNanos, shot, (gapMs / 1000f).coerceIn(0f, 0.1f), clock)) return
         if (filming) filmFrame(frameNanos, width, height)
         painter.renderer.endFrame()
+        if (++drawn == ENOUGH_PICTURES) starts.worked()
         wanted?.let { done ->
             wanted = null
             val size = photoSize(width, height)
@@ -294,15 +303,22 @@ internal class FlightScene private constructor(context: Context, private val eng
         private const val GAP_MS = 10f
         private const val SLOW_GAP_MS = 30f
 
-        /** Null when the phone has no graphics driver this can use. */
+        /** By then the driver has met every kind of surface there is on the map. */
+        private const val ENOUGH_PICTURES = 90
+
+        /** Null when the phone has no graphics driver this can use, or one that has closed Yard twice. */
         fun create(context: Context): FlightScene? {
+            val starts = PictureStarts.of(context)
+            if (starts.off) return null
+            starts.begin()
             Filament.init()
             val engine = try {
                 Engine.Builder().backend(Engine.Backend.OPENGL).build()
             } catch (_: IllegalStateException) {
+                starts.worked()
                 return null
             }
-            return FlightScene(context, engine)
+            return FlightScene(context, engine, starts)
         }
     }
 }

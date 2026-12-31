@@ -57,6 +57,8 @@ In the menus, move with the cross and pick with A. The sticks on the screen work
 
 **Light** in the menu switches between day, sunset and night, and **Weather** between clear, rain and fog. **Graphics** is on Auto, which finds the best picture that your phone can keep smooth, and remembers it. High starts with everything on and only eases off when your phone struggles. Battery is the simplest picture. **Test this phone's speed** flies by itself for a minute and shows how fast your phone is.
 
+If Yard ever closes by itself, it says so at the next start. **Share the reason** sends what went wrong to an app you choose. Yard sends nothing by itself.
+
 You can land on flat roofs, decks and gentle slopes. Hitting anything solid, a moving car or the water ends the flight. People step aside, but Yard tells you when you get too close.
 
 ## Photos and videos

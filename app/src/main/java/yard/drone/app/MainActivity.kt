@@ -2,7 +2,6 @@ package yard.drone.app
 
 import android.content.Intent
 import android.hardware.usb.UsbManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +18,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import yard.drone.app.input.PadReader
 import yard.drone.app.protocol.Axes
 import yard.drone.app.sim.SpeedMode
+import yard.drone.app.ui.CrashNote
 import yard.drone.app.ui.ScreenStay
 import yard.drone.app.ui.YardApp
 import yard.drone.app.ui.YardViewModel
@@ -35,11 +35,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashNote.listen(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            window.attributes.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        }
         hideSystemBars()
         link = RcLink(
             this,

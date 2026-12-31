@@ -1,9 +1,7 @@
 package yard.drone.app.ui
 
 import android.app.Activity as AndroidActivity
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import androidx.compose.foundation.background
@@ -179,10 +177,5 @@ private fun Context.shareSpeed(results: List<SpeedResult>) {
         }
     } else null
     val text = speedReport(results, APP_VERSION, "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE, screen, heat)
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Yard speed test").putExtra(Intent.EXTRA_TEXT, text)
-    try {
-        startActivity(Intent.createChooser(send, "Share the report"))
-    } catch (_: ActivityNotFoundException) {
-        // A phone without any app to share with.
-    }
+    shareText("Yard speed test", "Share the report", text)
 }

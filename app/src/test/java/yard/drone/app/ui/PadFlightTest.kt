@@ -22,9 +22,11 @@ class PadFlightTest {
     ).map { PadAxis(it, -1f, 1f, 0.05f) } + listOf(MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER).map { PadAxis(it, 0f, 1f, 0f) })
     private val rest = pad.axes.associate { it.id to 0f }
     private var now = 1_000L
-    private val model = YardViewModel(object : Application() {
-        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = FlightSettingsTest.MapPrefs(mutableMapOf())
-    }).also { it.openFlight(); it.onPad(pad) }
+    private val saved = mutableMapOf<String, Any?>()
+    private val phone = object : Application() {
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = FlightSettingsTest.MapPrefs(saved)
+    }
+    private val model = YardViewModel(phone).also { it.openFlight(); it.onPad(pad) }
 
     private fun run(seconds: Double) = repeat((seconds / 0.05).toInt()) { now += 50L; model.frame(0.05f, now) }
     private fun push(axis: Int, value: Float) = assertTrue(model.onPadMove(rest + (axis to value)))
@@ -55,6 +57,8 @@ class PadFlightTest {
         model.onLink(LinkPhase.NoDevice, Axes.center(), 0L)
         model.onPad(pad)
         assertFalse("a gamepad flies instead", model.missesRemote)
+        model.onHidden()
+        assertTrue("and the next start still knows", YardViewModel(phone).missesRemote)
     }
 
     @Test

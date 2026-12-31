@@ -68,6 +68,7 @@ internal val Releases = listOf(
                 "Auto finds the best picture for your phone, and remembers it.",
                 "High eases off before it stutters.",
                 "The speed test in the settings shows how fast your phone is.",
+                "Yard opens on Android 8.1 too, and says so when a phone cannot show the 3D.",
             ),
             group(
                 "Menus",

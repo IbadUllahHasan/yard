@@ -59,6 +59,12 @@ android {
         compose = true
     }
 
+    // Using something that Android only got after `minSdk` closes the app on older phones.
+    // This way every release build looks for it.
+    lint {
+        fatal += "NewApi"
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }

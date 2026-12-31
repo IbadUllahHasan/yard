@@ -26,6 +26,8 @@ The scene is right-handed, so its z is the map's z the other way around. `camera
 
 `Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto and in High, and goes down a list of `Sharpness` steps, each less work than the one before. The last ones draw an even 30 pictures a second. It tries the way back up when the picture has been smooth for a while, and `FlightScene` keeps the step for the next start. `FlightScene` never draws more than 1080 lines, and the screen makes them fit.
 
+`PictureStarts` counts starts whose picture never showed up, because nothing can catch a graphics driver that takes the app down with it. After one, `FlightScene` begins with the lightest picture, and after two Yard opens without it. `CrashNote` keeps the reason of a crash for the next start, and `ClosedLastTime` offers to share it.
+
 `SpeedRun` is the speed test in the settings. It flies over two maps in three fixed pictures and counts frames. In the test app (`-PyardTrial`), Battery has a switch, `BatteryTrial`, to look for the cause of the static that the first 3.0 showed.
 
 `Air` is a `Daylight` with a `Weather` over it. Rain is one mesh of streaks in a box that travels with the camera (`rain.mat`), and the pools of light under street lamps and in front of cars only add to what is below them (`glow.mat`).

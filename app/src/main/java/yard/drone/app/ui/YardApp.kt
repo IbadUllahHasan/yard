@@ -59,6 +59,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,6 +143,11 @@ internal fun fovAt(zoom: Float): Double = 2.0 * atan(tan(CAMERA_FOV_H_RADIANS / 
 @Composable
 fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFE7EEF4), surface = Panel)) {
+        val context = LocalContext.current
+        // Before the picture starts, which counts itself.
+        val starts = remember { PictureStarts.of(context) }
+        val pictureOff = remember { starts.off }
+        var closedReason by remember { mutableStateOf(CrashNote.take(context, starts.failed > 0)) }
         var lastFrame by remember { mutableStateOf(0L) }
         var confirmDisconnect by remember { mutableStateOf(false) }
         var showChangelog by remember { mutableStateOf(false) }
@@ -299,6 +305,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
                 onCancel = { confirmDisconnect = false },
             )
         }
+        closedReason?.let { ClosedLastTime(it, pictureOff, onAgain = starts::worked, onClose = { closedReason = null }) }
         if (showChangelog) {
             ChangesDialog(onClose = { showChangelog = false })
         }
