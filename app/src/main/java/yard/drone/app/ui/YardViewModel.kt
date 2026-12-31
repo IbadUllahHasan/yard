@@ -2,6 +2,7 @@ package yard.drone.app.ui
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,6 +34,7 @@ import yard.drone.app.protocol.Axes
 import yard.drone.app.sim.Activity
 import yard.drone.app.sim.Aircraft
 import yard.drone.app.sim.AircraftState
+import yard.drone.app.sim.AutoShot
 import yard.drone.app.sim.ChallengeResult
 import yard.drone.app.sim.ChaseCamera
 import yard.drone.app.sim.CrashFall
@@ -44,11 +46,15 @@ import yard.drone.app.sim.Finesse
 import yard.drone.app.sim.LessonResult
 import yard.drone.app.sim.LessonRun
 import yard.drone.app.sim.LessonView
+import yard.drone.app.sim.Place
+import yard.drone.app.sim.ShotPath
+import yard.drone.app.sim.ShotPilot
 import yard.drone.app.sim.SpeedMode
 import yard.drone.app.sim.Spot
 import yard.drone.app.usb.LinkPhase
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.exp
 import kotlin.math.hypot
 
 /** Which of the app's three screens is up. */
@@ -62,6 +68,12 @@ enum class Stage { PARKED, TAKING_OFF, FLYING, LANDING, CRASHED }
 
 /** Where the pilot looks from: the drone's own camera, or a little behind the drone. */
 internal enum class ViewFrom(val label: String) { CAMERA("Camera"), BEHIND("Behind drone") }
+
+/** What the shutter button takes. */
+internal enum class Capture(val label: String) { PHOTO("Photo"), VIDEO("Video") }
+
+/** How a photo or a video turned out. [uri] is where it is, when it was saved. */
+internal class Captured(val text: String, val uri: Uri?, val film: Boolean)
 
 class YardViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("yard", Context.MODE_PRIVATE)
@@ -153,9 +165,51 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     var sidebarOpen by mutableStateOf(false)
         private set
 
+    /** What the house at the top left opens. */
+    var homeMenu by mutableStateOf(false)
+        private set
+
     /** Latest raw stick sample from the controller. */
     var liveRemote by mutableStateOf(Axes.center())
         private set
+
+    internal var capture by mutableStateOf(Capture.PHOTO)
+        private set
+
+    /** Goes up by one with each photo to take. */
+    var photosAsked by mutableIntStateOf(0)
+        private set
+    var filming by mutableStateOf(false)
+        private set
+    var filmSeconds by mutableFloatStateOf(0f)
+        private set
+
+    /** For a few seconds, how the last photo or video turned out. */
+    internal var captured by mutableStateOf<Captured?>(null)
+        private set
+    private var capturedUntilMs = 0L
+
+    /** The white blink of a photo, from 1 down to 0. */
+    var blink by mutableFloatStateOf(0f)
+        private set
+
+    /** 2 shows everything twice as large. It glides to [zoomTo]. */
+    var zoom by mutableFloatStateOf(1f)
+        private set
+    var zoomTo by mutableFloatStateOf(1f)
+        private set
+
+    /** The list of automatic shots. */
+    var shotMenu by mutableStateOf(false)
+        private set
+
+    /** The automatic shot that is flying now, and the seconds it has left. */
+    var autoShot by mutableStateOf<AutoShot?>(null)
+        private set
+    var shotSeconds by mutableIntStateOf(0)
+        private set
+    private var shotPilot: ShotPilot? = null
+    private var shotFilms = false
 
     private var remoteAtMs: Long? = null
     private var nowMs by mutableLongStateOf(0L)
@@ -222,9 +276,9 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     val propSpeed: Float
         get() = if (simulator.motorsOn && simulator.crash == null) (simulator.state.rpm / physicsParams.get(ParamId.HOVER_RPM)).toFloat() else 0f
 
-    /** The settings and the big map hold the flight still. */
+    /** The settings, the big map and the house menu hold the flight still. */
     val paused: Boolean
-        get() = sidebarOpen || mapOpen
+        get() = sidebarOpen || mapOpen || homeMenu
 
     /** The wind that blows now. A lesson brings its own. */
     val windNow: Wind
@@ -248,12 +302,18 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun frame(dtSeconds: Float, now: Long = System.currentTimeMillis()) {
+        // While the phone stalls nobody can read, so messages wait for the picture.
+        val stalled = (now - nowMs - STALL_MS).coerceIn(0L, NOTICE_MS)
+        noticeUntilMs += stalled
+        capturedUntilMs += stalled
         nowMs = now
         val age = remoteAtMs?.let { now - it }
         val choice = Controls.choose(if (remoteAtMs != null) liveRemote else null, age, touch)
         pace = choice.pace
         shown = choice.axes
+        if (now >= capturedUntilMs) captured = null
         if (screen != Screen.FLIGHT || paused) return
+        if (filming) filmSeconds += dtSeconds
         val sticks = Controls.command(choice.axes)
         val dt = dtSeconds.coerceIn(0f, 0.05f)
         if (now >= noticeUntilMs) notice = null
@@ -265,13 +325,15 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         )
         val wheel = Aircraft.shape(sticks.wheel)
         gimbalDeg = (gimbalDeg + wheel * Aircraft.GIMBAL_RATE_DEG * dt).coerceIn(LOWEST_GIMBAL_DEG, 0f)
+        zoom += (zoomTo - zoom) * (1f - exp(-dt / ZOOM_S))
+        blink = (blink - dt / BLINK_S).coerceAtLeast(0f)
         val descend = stickBuf.throttle < -FIRM_STICK
         val before = spot()
         if (activity == Activity.SCHOOL && stage == Stage.FLYING && !returnHome) {
             lesson.feel(dt.toDouble(), stickBuf.pitch, stickBuf.roll, stickBuf.throttle, stickBuf.yaw)
             jolts = lesson.jolts
         }
-        steer()
+        steer(dt.toDouble())
         simulator.step(dt.toDouble(), stickBuf)
         when (stage) {
             Stage.PARKED -> Unit
@@ -289,7 +351,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     private fun spot() = Spot(simulator.state.x.toFloat(), simulator.state.z.toFloat(), simulator.state.y.toFloat())
 
     /** Hands the sticks to whoever is flying: the pilot, the takeoff, the return or the landing. */
-    private fun steer() {
+    private fun steer(dt: Double) {
         when (stage) {
             Stage.PARKED -> {
                 if (abs(stickBuf.throttle) < SMALL_STICK) stickRested = true
@@ -301,10 +363,104 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
                     (simulator.state.clearance > LIFTED && stickBuf.moved())
                 if (pilotTakesOver || !PadPilot.takeOff(simulator.state, physicsParams, stickBuf)) stage = Stage.FLYING
             }
-            Stage.FLYING -> if (returnHome) homeSticks()
+            Stage.FLYING -> if (returnHome) homeSticks() else shotPilot?.let { flyShot(it, dt) }
             Stage.LANDING -> PadPilot.land(simulator.state, physicsParams, stickBuf)
             Stage.CRASHED -> stickBuf.clear()
         }
+    }
+
+    private fun flyShot(pilot: ShotPilot, dt: Double) {
+        if (stickBuf.moved()) return stopShot()
+        val state = simulator.state
+        // The way was free when it was planned. This is for a gust that nobody planned.
+        if (!simulator.isClear(state.x + state.vx * LOOK_AHEAD_S, state.y + state.vy * LOOK_AHEAD_S, state.z + state.vz * LOOK_AHEAD_S, room = 0.5)) {
+            stickBuf.clear()
+            stopShot()
+            return say("Shot stopped. That was getting close.")
+        }
+        gimbalDeg = pilot.steer(dt, simulator.state, physicsParams, gimbalDeg, stickBuf)
+        shotSeconds = ceil(pilot.path.seconds - pilot.time).toInt().coerceAtLeast(0)
+        if (!pilot.done) return
+        stickBuf.clear()
+        stopShot()
+    }
+
+    fun toggleShotMenu() {
+        shotMenu = !shotMenu && canShoot
+    }
+
+    /** Automatic shots belong to free flights. In a lesson or a race the pilot flies. */
+    val canShoot: Boolean
+        get() = activity == Activity.FREE && stage == Stage.FLYING && !returnHome && summary == null
+
+    /** Flies around whatever is in the middle of the drone's camera, and films it. */
+    fun startShot(shot: AutoShot) {
+        shotMenu = false
+        if (!canShoot || autoShot != null) return
+        if (physicsMode == PhysicsMode.ATTI) return say("Automatic shots need position hold. Turn off ATTI mode in the settings.")
+        val state = simulator.state
+        val subject = ShotPath.subject(
+            Place(state.x, state.y, state.z), aircraft.yawDeg.toDouble(), gimbalDeg.toDouble(), simulator.obstacles, simulator.ground,
+        ) ?: return say("Point the camera at a house, a tree or the ground first, no more than 60 m away.")
+        val circles = shot == AutoShot.CIRCLE || shot == AutoShot.SPIRAL
+        if (circles && hypot(subject.east - state.x, subject.north - state.y) < ShotPath.NEAREST) {
+            return say("Too close to fly around that. Back off a little.")
+        }
+        val path = ShotPath.plan(shot, subject, state, physicsParams, ::hasShotRoom)
+            ?: return say("Something is in the way of that shot. Fly higher or farther off.")
+        notice = null
+        shotPilot = ShotPilot(path)
+        shotSeconds = ceil(path.seconds).toInt()
+        autoShot = shot
+        shotFilms = !filming
+        if (shotFilms) startFilm()
+    }
+
+    /** In a gust the drone leaves its path by up to a meter and a half. */
+    private fun hasShotRoom(at: Place): Boolean = SHOT_SIDES.all { (east, north, up) ->
+        simulator.isClear(at.east + east, at.north + north, at.up + up, room = SHOT_ROOM)
+    }
+
+    /** Also when the pilot takes over. The film so far is kept. */
+    fun stopShot() {
+        if (autoShot == null) return
+        shotPilot = null
+        autoShot = null
+        if (shotFilms) stopFilm()
+        shotFilms = false
+    }
+
+    internal fun selectCapture(next: Capture) {
+        if (!filming) capture = next
+    }
+
+    /** Takes a photo, or starts or ends a video. */
+    fun pressShutter() {
+        if (screen != Screen.FLIGHT || paused || summary != null) return
+        if (filming) return stopFilm()
+        sound.cue(Cue.SHUTTER)
+        if (capture == Capture.VIDEO) return startFilm()
+        blink = 1f
+        photosAsked++
+    }
+
+    private fun startFilm() {
+        filmSeconds = 0f
+        filming = true
+    }
+
+    fun stopFilm() {
+        filming = false
+    }
+
+    internal fun onCaptured(text: String, uri: Uri?, film: Boolean = false) {
+        captured = Captured(text, uri, film)
+        capturedUntilMs = nowMs + NOTICE_MS
+    }
+
+    /** From 1 to 2 to 4 and back, as far as the camera of a Mini 2 goes. */
+    fun nextZoom() {
+        zoomTo = if (zoomTo >= 4f) 1f else zoomTo * 2f
     }
 
     private fun Sticks.moved(): Boolean = maxOf(abs(pitch), abs(roll), abs(throttle), abs(yaw)) > SMALL_STICK
@@ -316,6 +472,9 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         if (simulator.crash != null) {
             fall.start(simulator.state.z, simulator.landsAt)
             stage = Stage.CRASHED
+            // The film rolls on, because a crash is worth seeing twice.
+            shotFilms = false
+            stopShot()
             returnHome = false
             returnsInSeconds = null
             notice = null
@@ -405,6 +564,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         if (left <= Battery.neededToLand(state.clearance, physicsParams) - spare) {
             returnHome = false
             returnsInSeconds = null
+            stopShot()
             stage = Stage.LANDING
             return
         }
@@ -429,6 +589,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun endFlight() {
         stage = Stage.PARKED
+        stopShot()
+        stopFilm()
         stickRested = false
         returnHome = false
         returnsInSeconds = null
@@ -567,6 +729,24 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         if (mapOpen) sidebarOpen = false
     }
 
+    /** Freezes the flight and asks what is next, so a stray tap on the house ends nothing. */
+    fun openHomeMenu() {
+        if (screen != Screen.FLIGHT) return
+        sidebarOpen = false
+        mapOpen = false
+        homeMenu = true
+    }
+
+    fun closeHomeMenu() {
+        homeMenu = false
+    }
+
+    /** Ends the flight and goes back to the first screen. */
+    fun leaveToWelcome() {
+        reset()
+        openWelcome()
+    }
+
     fun openWelcome() {
         screen = Screen.WELCOME
     }
@@ -590,11 +770,14 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     /** The app went out of sight, so a drone in the air has to wait. */
     fun onHidden() {
         onScreen = false
-        if (screen == Screen.FLIGHT && stage != Stage.PARKED) openSidebar()
+        stopFilm()
+        if (screen == Screen.FLIGHT && stage != Stage.PARKED && !paused) openSidebar()
     }
 
     /** Points the camera, from 0 at the horizon to −90 straight down. */
     fun tiltCamera(degrees: Float) {
+        // An automatic shot keeps the camera on what it films.
+        if (autoShot != null) return
         gimbalDeg = degrees.coerceIn(LOWEST_GIMBAL_DEG, 0f)
         publish(0.0)
     }
@@ -706,6 +889,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startReturn() {
         if (simulator.onGround || (stage != Stage.FLYING && stage != Stage.TAKING_OFF)) return
+        stopShot()
         stage = Stage.FLYING
         returnPath.reset()
         notice = null
@@ -719,6 +903,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         park()
         sidebarOpen = false
         mapOpen = false
+        homeMenu = false
     }
 
     private fun useWorld() {
@@ -729,6 +914,12 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun park() {
         stage = Stage.PARKED
+        stopShot()
+        stopFilm()
+        shotMenu = false
+        blink = 0f
+        zoom = 1f
+        zoomTo = 1f
         stickRested = false
         returnHome = false
         notice = null
@@ -768,6 +959,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens the settings sidebar. The flight screen can call this. */
     fun openSidebar() {
         mapOpen = false
+        homeMenu = false
         sidebarOpen = true
     }
 
@@ -913,6 +1105,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         private const val PAD_EAST = 0.0
         private const val PAD_NORTH = 0.0
         private const val NOTICE_MS = 6000L
+        private const val STALL_MS = 250L
         private const val PILOT = "pilot"
         private const val KNOWS_PILOT = "knows_pilot"
         private const val LONGEST = Progress.LONGEST
@@ -922,6 +1115,16 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         private const val SMALL_STICK = 0.1
         private const val FIRM_STICK = 0.5
         private const val LIFTED = 0.3
+        private const val ZOOM_S = 0.12f
+        private const val BLINK_S = 0.25f
+        private const val LOOK_AHEAD_S = 0.5
+
+        /** An automatic shot stays twice this far from everything. */
+        private const val SHOT_ROOM = 1.0
+        private val SHOT_SIDES = listOf(
+            Triple(0.0, 0.0, 0.0), Triple(SHOT_ROOM, 0.0, 0.0), Triple(-SHOT_ROOM, 0.0, 0.0),
+            Triple(0.0, SHOT_ROOM, 0.0), Triple(0.0, -SHOT_ROOM, 0.0), Triple(0.0, 0.0, SHOT_ROOM), Triple(0.0, 0.0, -SHOT_ROOM),
+        )
 
         /** On the ground, the motors stop this soon when the drone was told to come down, or left alone. */
         private const val MOTORS_STOP_S = 0.7

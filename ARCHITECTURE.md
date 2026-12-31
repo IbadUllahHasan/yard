@@ -18,6 +18,12 @@ The scene is right-handed, so its z is the map's z the other way around. `camera
 
 `Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto. It drops the `Effects` that cost the most, lowers the resolution in steps, then drops the shadows, and tries the way back up when the picture has been smooth for a while.
 
+## Photos and videos
+
+`CameraWork` listens to the shutter in the view model. A photo is the last picture drawn once more at about 4K into a texture (`ScenePainter.still`). For a video, `FlightScene` copies every second picture onto the surface of a `MediaRecorder`. The readouts are Compose and lie over the surface, so neither ever has them in it. `CameraRoll` puts the files in the gallery.
+
+An automatic shot is a `ShotPath` that is worked out and checked for obstacles before it starts, and a `ShotPilot` that follows it by moving the sticks, as Return home does.
+
 ## Physics
 
 `Simulator` integrates at a fixed 2 ms. `PhysicsParams` holds one preset (`Sport`, `Normal`, `Cine`, or `ATTI`). `StickFeel` and `Wind` adjust it. `ParamCatalog` lists every number with its unit and where it came from. The core has no `android.*` imports.

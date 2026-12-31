@@ -50,6 +50,41 @@ class WholeFlightTest {
     }
 
     @Test
+    fun theHouseFreezesTheFlightAndLeadsOnFromThere() {
+        val model = flying()
+        model.onTouch(Axes.center().copy(rightY = 1f))
+        model.run(1.5)
+        val before = model.aircraft
+        model.openHomeMenu()
+        model.run(5.0)
+        assertEquals(before, model.aircraft)
+        assertTrue(model.paused)
+        // Leaving the app does not put the settings on top of it.
+        model.onHidden()
+        model.onVisible()
+        assertFalse(model.sidebarOpen)
+        model.closeHomeMenu()
+        model.run(0.5)
+        assertTrue(model.aircraft.z > before.z)
+        model.openHomeMenu()
+        model.reset()
+        assertFalse(model.homeMenu)
+        assertEquals(Screen.FLIGHT, model.screen)
+        model.openHomeMenu()
+        model.openChoice()
+        assertEquals(Screen.CHOOSE, model.screen)
+        assertFalse(model.homeMenu)
+        model.openHomeMenu()
+        assertFalse(model.homeMenu)
+        model.openFlight()
+        model.openHomeMenu()
+        model.leaveToWelcome()
+        assertEquals(Screen.WELCOME, model.screen)
+        assertEquals(Stage.PARKED, model.stage)
+        assertFalse(model.homeMenu)
+    }
+
+    @Test
     fun theAppOpensOnTheWelcomeScreenAndNothingFliesThere() {
         val model = yard()
         assertEquals(Screen.WELCOME, model.screen)

@@ -111,7 +111,7 @@ internal fun sidebarWidth(screenWidth: Dp): Dp {
 }
 
 /** Grey at the bottom of the sidebar. Goes up by 0.1 on every apk. */
-internal const val APP_VERSION = "2.3"
+internal const val APP_VERSION = "2.4"
 
 /** Landscape width, in dp, of a wide phone such as an S23 Ultra. */
 internal const val WIDE_PHONE_WIDTH_DP = 800
@@ -125,6 +125,10 @@ internal val TopHudPadding = 4.dp
 internal const val MINIMAP_HALF_METERS = 36f
 
 internal val ScreenChangelog = listOf(
+    "The house at the top left did nothing. It now pauses the flight and asks what is next.",
+    "Your best views were lost. The shutter now saves photos and videos in your gallery, without the sticks.",
+    "Smooth filming was hard. Auto now flies a circle, a pull away, a rocket or a spiral, and films it.",
+    "The camera had one lens. The button beside the shutter now zooms to 2 and 4 times.",
     "It was always noon. Light in the settings now brings the sunset, with lit windows and street lights.",
     "Water was a flat blue. It now mirrors the hills, the boats and the sky, and glitters toward the sun.",
     "Houses were plain boxes. They now have bricks, tiles, rooms behind the glass, shops and balconies.",
@@ -170,6 +174,9 @@ internal const val CableHint =
 internal const val CAMERA_FOV_H_DEGREES = 83.0
 internal val CAMERA_FOV_H_RADIANS = CAMERA_FOV_H_DEGREES * PI / 180.0
 
+/** How wide the camera sees with this zoom, in radians. */
+internal fun fovAt(zoom: Float): Double = 2.0 * atan(tan(CAMERA_FOV_H_RADIANS / 2.0) / zoom)
+
 @Composable
 fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFE7EEF4), surface = Panel)) {
@@ -192,7 +199,8 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
                     // From its own camera the drone is not in the picture.
                     val drone = model.aircraft.takeIf { !flying || model.viewFrom == ViewFrom.BEHIND }
                     val propSpeed = if (model.paused) 0f else model.propSpeed
-                    picture?.draw(frame, eye, pictureWidth, model.windSpeed, model.windTowardDeg, drone, propSpeed, hazy = !model.mapOpen)
+                    picture?.draw(frame, eye, pictureWidth, model.windSpeed, model.windTowardDeg, drone, propSpeed, hazy = !model.mapOpen,
+                        zoom = if (flying && !model.mapOpen) model.zoom else 1f, filming = model.filming && !model.paused)
                 }
             }
         }
@@ -200,6 +208,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
             // The map cards need all of them. This way the first screen does not wait for that.
             withContext(Dispatchers.Default) { FlightMap.entries.forEach(::builtWorld) }
         }
+        CameraWork(model, picture)
         val world = builtWorld(model.map)
         val haptics = LocalHapticFeedback.current
         LaunchedEffect(model.stage) {
@@ -210,6 +219,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
             when {
                 model.screen == Screen.CHOOSE -> model.openWelcome()
                 model.mapOpen -> model.toggleMap()
+                model.homeMenu -> model.closeHomeMenu()
                 model.summary != null -> model.openChoice()
                 else -> model.toggleSidebar()
             }
@@ -234,11 +244,13 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
                     val craft = model.aircraft
                     val eye = model.eye
                     if (model.flash > 0.01f) drawRect(NotConnectedRed, alpha = 0.5f * model.flash)
+                    if (model.blink > 0.01f) drawRect(Color.White, alpha = 0.7f * model.blink)
                     if (model.stage == Stage.PARKED || model.stage == Stage.CRASHED) return@Canvas
+                    val fov = fovAt(model.zoom)
                     if (model.viewFrom == ViewFrom.CAMERA) drawCrosshair()
                     val goal = model.goal()
                     if (goal != null) {
-                        drawGoal(goal, eye)
+                        drawGoal(goal, eye, fov)
                         return@Canvas
                     }
                     // Right above the pad there is nothing to find.
@@ -254,11 +266,12 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
                         eye.gimbalDeg,
                     )
                     if (homeCam != null) {
-                        val arrow = homeArrow(homeCam, size.width, size.height, CAMERA_FOV_H_RADIANS)
+                        val arrow = homeArrow(homeCam, size.width, size.height, fov)
                         if (arrow != null) drawHomeArrow(arrow)
                     }
                 }
                 FlightHud(model = model, world = world)
+                if (model.homeMenu) HomeMenu(model)
             }
             AnimatedVisibility(
                 visible = model.sidebarOpen,
@@ -327,7 +340,7 @@ private fun FlightHud(
             Modifier.fillMaxWidth().align(Alignment.TopCenter),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HomeIcon()
+            HomeButton(model::openHomeMenu)
             // The open menu says this itself, and takes the width.
             if (!model.sidebarOpen) Text(
                 statusWord(model.phase, model.pace),
@@ -336,7 +349,7 @@ private fun FlightHud(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .padding(start = 8.dp)
+                    .padding(start = 2.dp)
                     .widthIn(max = if (screenWidth >= WIDE_PHONE_WIDTH_DP) 240.dp else 180.dp)
                     .background(statusPillColor(model.phase, model.pace), RoundedCornerShape(4.dp))
                     .clickable { model.toggleSidebar() }
@@ -410,6 +423,11 @@ private fun FlightHud(
         )
         Telemetry(craft, world, model.units, model.goal(), model::toggleMap, Modifier.align(Alignment.BottomStart))
         ChallengeReading(model, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
+        // The open settings leave no room for these.
+        if (model.summary == null && !model.sidebarOpen) {
+            ShotBar(model, Modifier.align(Alignment.TopCenter).padding(top = 40.dp, start = 136.dp, end = 206.dp))
+            CameraButtons(model, Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 48.dp))
+        }
         Text(
             "Reset",
             color = Color.White,
@@ -430,9 +448,19 @@ internal fun returnBlockedMessage(overhead: ObstacleKind?): String {
     return "Return home stopped because $what is overhead. Fly clear of it, then try again."
 }
 
+/** Pauses the flight and asks what is next. */
+@Composable
+private fun HomeButton(onClick: () -> Unit) {
+    // Larger than the house in it, so that a thumb finds it.
+    Box(
+        Modifier.size(width = 34.dp, height = 32.dp).clickable(onClickLabel = "Pause and menu", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { HomeIcon() }
+}
+
 @Composable
 private fun HomeIcon() {
-    Canvas(Modifier.size(18.dp)) {
+    Canvas(Modifier.size(20.dp)) {
         val path = Path().apply {
             moveTo(size.width * 0.5f, size.height * 0.16f)
             lineTo(size.width * 0.12f, size.height * 0.46f)

@@ -63,11 +63,11 @@ internal class WaterMirror(private val engine: Engine, private val scene: Scene)
     }
 
     /** Puts the camera under the water at [level], below where [above] is. */
-    fun aim(above: Camera, aspect: Double, level: Double, haze: View.FogOptions) {
+    fun aim(above: Camera, aspect: Double, zoom: Double, level: Double, haze: View.FogOptions) {
         view.fogOptions = haze
         val model = mirrored(above.getModelMatrix(DoubleArray(16)), level)
         camera.setModelMatrix(model)
-        val whole = lens(aspect)
+        val whole = lens(aspect, zoom)
         // A little under the surface, or ripples at the shore would pull in what lies behind the edge.
         camera.setCustomProjection(cutAt(whole, model, level - 0.12), whole, ScenePainter.NEAR, ScenePainter.FAR)
     }
@@ -96,10 +96,10 @@ internal class WaterMirror(private val engine: Engine, private val scene: Scene)
         }
 
         /** The same lens as the picture's. */
-        fun lens(aspect: Double): DoubleArray {
+        fun lens(aspect: Double, zoom: Double = 1.0): DoubleArray {
             val near = ScenePainter.NEAR
             val far = ScenePainter.FAR
-            val wide = 1.0 / tan(CAMERA_FOV_H_RADIANS / 2.0)
+            val wide = zoom / tan(CAMERA_FOV_H_RADIANS / 2.0)
             return DoubleArray(16).also {
                 it[0] = wide
                 it[5] = wide * aspect

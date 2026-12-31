@@ -1,6 +1,8 @@
 package yard.drone.app.ui
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import android.view.SurfaceView
 import androidx.compose.runtime.Composable
@@ -15,7 +17,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import com.google.android.filament.Engine
 import com.google.android.filament.Filament
+import com.google.android.filament.Renderer
 import com.google.android.filament.SwapChain
+import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
 import yard.drone.app.sim.Activity
 import yard.drone.app.sim.AircraftState
@@ -96,6 +100,12 @@ internal class FlightScene private constructor(context: Context, private val eng
     private val auto = AutoSharpness()
     private var lastNanos = 0L
     private var firstNanos = 0L
+    private var filmChain: SwapChain? = null
+    private var filmSize = PictureSize(0, 0)
+    private var filmedNanos = 0L
+    private var wanted: ((ByteBuffer, PictureSize) -> Unit)? = null
+    private var pictureWidth = 0
+    private val mainThread = Handler(Looper.getMainLooper())
 
     init {
         uiHelper.renderCallback = object : UiHelper.RendererCallback {
@@ -145,6 +155,8 @@ internal class FlightScene private constructor(context: Context, private val eng
         drone: AircraftState? = null,
         propSpeed: Float = 0f,
         hazy: Boolean = true,
+        zoom: Float = 1f,
+        filming: Boolean = false,
     ) {
         val chain = swapChain ?: return
         if (!uiHelper.isReadyToRender) return
@@ -154,17 +166,58 @@ internal class FlightScene private constructor(context: Context, private val eng
         val height = surface.height
         if (height < 1) return
         if (firstNanos == 0L) firstNanos = frameNanos
-        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy)
+        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom)
+        this.pictureWidth = width
         // Starts over long before a phone's arithmetic gets coarse.
         val clock = ((frameNanos - firstNanos) / 1_000_000L % 600_000L) / 1000f
         // A picture that the graphics chip had no time for counts as late.
         if (!painter.draw(chain, frameNanos, shot, (gapMs / 1000f).coerceIn(0f, 0.1f), clock)) return
+        if (filming) filmFrame(frameNanos, width, height)
         painter.renderer.endFrame()
+        wanted?.let { done ->
+            wanted = null
+            val size = photoSize(width, height)
+            painter.still(size, { mainThread.post(it) }) { pixels -> done(pixels, size) }
+            // The photo takes a moment, which says nothing about how fast the phone is.
+            lastNanos = 0L
+            return
+        }
         if (graphics == Graphics.AUTO && lastNanos != 0L && auto.frame(gapMs)) apply()
         lastNanos = frameNanos
     }
 
+    /** The next picture, once more and larger. It has nothing on it that lies over the flight picture. */
+    fun photograph(done: (ByteBuffer, PictureSize) -> Unit) {
+        wanted = done
+    }
+
+    /** What the pilot sees of the flight picture now, in pixels, or null before there is one. */
+    fun pictureSize(): PictureSize? = if (swapChain == null || pictureWidth == 0) null else PictureSize(pictureWidth, surface.height)
+
+    /** From now on, [draw] copies its pictures onto this surface too. Null stops that, and lets go of the last one. */
+    fun film(into: Surface?, size: PictureSize?) {
+        filmChain?.let {
+            engine.destroySwapChain(it)
+            engine.flushAndWait()
+        }
+        filmChain = into?.let { engine.createSwapChain(it) }
+        filmSize = size ?: filmSize
+        filmedNanos = 0L
+    }
+
+    private fun filmFrame(nanos: Long, width: Int, height: Int) {
+        val chain = filmChain ?: return
+        // A hair early still counts, or a screen of 60 Hz would give 20 pictures a second.
+        if (nanos - filmedNanos < 1_000_000_000L / Film.FRAMES - 4_000_000L) return
+        filmedNanos = nanos
+        val (left, top, w, h) = middleOf(width, height, filmSize)
+        painter.renderer.copyFrame(
+            chain, Viewport(0, 0, filmSize.width, filmSize.height), Viewport(left, top, w, h), Renderer.MIRROR_FRAME_FLAG_COMMIT,
+        )
+    }
+
     fun destroy() {
+        film(null, null)
         uiHelper.detach()
         painter.destroy()
         engine.destroy()

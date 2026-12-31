@@ -104,6 +104,10 @@ Filament has no ray tracing, and phones that could do it are few. Lakes and the 
 
 Behind each pane the material works out a box of a room along the line of sight. It costs no triangles, and the lights in it can come on at sunset.
 
+## Automatic shots move the sticks
+
+They could move the camera along a perfect line. Going through the sticks keeps the wind and the drone's own lag in the film, and a pilot can take over at any moment. It costs up to a meter of accuracy, so the path keeps two meters from everything.
+
 ## Trees sway but their obstacles do not
 
 In the strongest wind a treetop moves by up to about 20 cm, about the drone's own radius.

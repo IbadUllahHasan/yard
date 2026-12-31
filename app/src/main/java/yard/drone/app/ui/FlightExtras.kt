@@ -367,14 +367,14 @@ private fun StepCard(model: YardViewModel, modifier: Modifier) {
 }
 
 /** A mark over the next gate or target, or an arrow at the edge when it is out of the picture. */
-internal fun DrawScope.drawGoal(goal: Spot, eye: AircraftState) {
+internal fun DrawScope.drawGoal(goal: Spot, eye: AircraftState, fov: Double) {
     val seen = cameraPoint(goal.x, goal.y, goal.z, eye.x, eye.y, eye.z, eye.yawDeg, eye.gimbalDeg) ?: return
-    val arrow = homeArrow(seen, size.width, size.height, CAMERA_FOV_H_RADIANS)
+    val arrow = homeArrow(seen, size.width, size.height, fov)
     if (arrow != null) {
         drawHomeArrow(arrow, GoalOrange)
         return
     }
-    val focal = size.width / 2f / tan(CAMERA_FOV_H_RADIANS / 2.0).toFloat()
+    val focal = size.width / 2f / tan(fov / 2.0).toFloat()
     val depth = max(seen.z, 0.2f)
     // Close by, the gate itself is plain to see.
     if (depth < 8f) return

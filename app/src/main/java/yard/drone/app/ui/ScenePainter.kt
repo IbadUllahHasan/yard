@@ -10,6 +10,7 @@ import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.Material
 import com.google.android.filament.RenderableManager
+import com.google.android.filament.RenderTarget
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
@@ -22,6 +23,8 @@ import com.google.android.filament.View
 import com.google.android.filament.Viewport
 import yard.drone.app.sim.AircraftState
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.Executor
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -38,6 +41,8 @@ internal class Shot(
     val propSpeed: Float = 0f,
     /** From high above, haze would hide the map. */
     val hazy: Boolean = true,
+    /** 2 makes everything twice as large. */
+    val zoom: Float = 1f,
 )
 
 /**
@@ -304,7 +309,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             haze.enabled = shot.hazy
             view.fogOptions = haze
         }
-        camera.setProjection(CAMERA_FOV_H_DEGREES, width.toDouble() / height, NEAR, FAR, Camera.Fov.HORIZONTAL)
+        camera.setProjection(Math.toDegrees(fovAt(shot.zoom)), width.toDouble() / height, NEAR, FAR, Camera.Fov.HORIZONTAL)
         val at = cameraAxes(shot.eye)
         showDrone(shot.drone.takeIf { placed.isNotEmpty() }, shot.propSpeed, seconds)
         camera.lookAt(
@@ -326,12 +331,38 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             if (mirror.fit((width * share).toInt(), (height * share).toInt())) {
                 water.defaultInstance.setParameter("mirror", mirror.picture, plainSampler)
             }
-            mirror.aim(camera, width.toDouble() / height, level!!.toDouble(), haze)
+            mirror.aim(camera, width.toDouble() / height, shot.zoom.toDouble(), level!!.toDouble(), haze)
         }
         if (!renderer.beginFrame(chain, frameNanos)) return false
         if (mirrors) renderer.render(mirror.view)
         renderer.render(view)
         return true
+    }
+
+    /**
+     * Draws the last picture once more, in another size, and hands over its pixels from the top left.
+     * It must have the same shape. Not between the start and the end of a frame.
+     */
+    fun still(size: PictureSize, executor: Executor, done: (ByteBuffer) -> Unit) {
+        val picture = Texture.Builder()
+            .width(size.width).height(size.height).levels(1)
+            .usage(Texture.Usage.COLOR_ATTACHMENT or Texture.Usage.SAMPLEABLE or Texture.Usage.BLIT_SRC)
+            .format(Texture.InternalFormat.RGBA8)
+            .build(engine)
+        val target = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR, picture).build(engine)
+        view.viewport = Viewport(0, 0, size.width, size.height)
+        view.renderTarget = target
+        view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply { enabled = false }
+        renderer.renderStandaloneView(view)
+        view.renderTarget = null
+        use(asked)
+        val pixels = ByteBuffer.allocateDirect(size.width * size.height * 4).order(ByteOrder.nativeOrder())
+        renderer.readPixels(
+            target, 0, 0, size.width, size.height,
+            Texture.PixelBufferDescriptor(pixels, Texture.Format.RGBA, Texture.Type.UBYTE, 1, 0, 0, 0, executor) { done(pixels) },
+        )
+        engine.destroyRenderTarget(target)
+        engine.destroyTexture(picture)
     }
 
     fun destroy() {
@@ -432,14 +463,14 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             val lens = engine.createCamera(eye)
             lens.setProjection(90.0, 1.0, 0.5, FAR, Camera.Fov.VERTICAL)
             val h = height.toDouble()
-            val sides = ArrayList<Pair<View, com.google.android.filament.RenderTarget>>()
+            val sides = ArrayList<Pair<View, RenderTarget>>()
             for ((face, way) in WAYS) {
                 val (ahead, up) = way
                 lens.lookAt(0.0, h, 0.0, ahead[0], h + ahead[1], ahead[2], up[0], up[1], up[2])
-                val target = com.google.android.filament.RenderTarget.Builder()
-                    .texture(com.google.android.filament.RenderTarget.AttachmentPoint.COLOR, picture)
-                    .face(com.google.android.filament.RenderTarget.AttachmentPoint.COLOR, face)
-                    .texture(com.google.android.filament.RenderTarget.AttachmentPoint.DEPTH, depth)
+                val target = RenderTarget.Builder()
+                    .texture(RenderTarget.AttachmentPoint.COLOR, picture)
+                    .face(RenderTarget.AttachmentPoint.COLOR, face)
+                    .texture(RenderTarget.AttachmentPoint.DEPTH, depth)
                     .build(engine)
                 val side = plainView(engine, scene, lens, REFLECTION_SIZE, REFLECTION_SIZE, fog)
                 side.renderTarget = target

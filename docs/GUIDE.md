@@ -23,11 +23,22 @@ The phone does not charge from the remote.
 - **Cine, Normal, Sport:** slow, medium and fast.
 - **Return home:** climbs over anything in the way, flies back to the pad and lands.
 - **Small map:** tap it to see the whole map from above. Tap again to fly on. The flight waits meanwhile.
-- **Menu button:** pauses the flight.
+- **House button:** pauses the flight. Keep flying, start again, change the map or go to the main menu.
+- **Menu button:** pauses the flight and opens the settings.
 
 **Light** in the menu switches between day and sunset. **Graphics** is on Auto, which drops the costly effects first when your phone gets slow. High keeps all of them, and Battery is the simplest picture.
 
 You can land on flat roofs, decks and gentle slopes. Hitting anything solid, or the water, ends the flight.
+
+## Photos and videos
+
+The buttons above the right stick work like a real drone app.
+
+- **Photo or Video**, then the round shutter button. What you save is the picture alone, without sticks, numbers or buttons. It goes into your phone's gallery, in the album Yard.
+- **1×** zooms to 2× and 4×, and back.
+- **Auto** films by itself in a free flight. Put a house, a tree or a spot on the ground in the middle of the picture, then pick **Circle**, **Pull away**, **Rocket** or **Spiral**. The drone checks first that nothing is in the way. Move a stick to take over.
+
+Videos have no sound, like those of a real Mini 2. They wait while the menu is open, and end with the flight.
 
 ## Flight school
 

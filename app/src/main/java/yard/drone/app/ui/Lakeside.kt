@@ -2,6 +2,8 @@ package yard.drone.app.ui
 
 import androidx.compose.ui.graphics.Color
 import yard.drone.app.physics.HeightField
+import yard.drone.app.physics.Extent
+import yard.drone.app.physics.Obstacle
 import yard.drone.app.physics.ObstacleKind
 import kotlin.math.abs
 import kotlin.math.exp
@@ -206,10 +208,17 @@ private class Lakeside : Scenery(77) {
         b.addSolidBox(kind, x + 2.4f, WATER_Y - 0.1f, z - 0.55f, x + 3.4f, WATER_Y + 0.6f, z + 0.55f, TRIM, Finish.PAINT)
         b.addSolidBox(kind, x - 1.6f, WATER_Y + 0.65f, z - 0.7f, x + 0.4f, WATER_Y + 1.25f, z + 0.7f, Color(0xFF2E5E9E), Finish.PAINT)
         b.addSolidBox(kind, x + 0.6f, WATER_Y + 0.6f, z - 0.06f, x + 0.72f, WATER_Y + 8.2f, z + 0.06f, STEEL)
-        // The sail narrows toward the top, in steps that can be hit.
+        val mast = x + 0.6f
+        val foot = WATER_Y + 1.6f
+        for (way in listOf(-1f, 1f)) {
+            val cloth = listOf(Vec3(mast - 3.1f, foot, z), Vec3(mast, foot, z), Vec3(mast, foot + 6.5f, z))
+            b.push(b.solid, cloth, Vec3(0f, 0f, way), TRIM)
+        }
+        // What can be hit narrows toward the top in steps.
         for (i in 0 until 6) {
-            val y0 = WATER_Y + 1.6f + i * 1.05f
-            b.addSolidBox(kind, x + 0.6f - 3.1f * (1f - i / 6.4f), y0, z - 0.03f, x + 0.6f, y0 + 1.05f, z + 0.03f, TRIM)
+            val low = (foot + i * 1.05f).toDouble()
+            val wide = 3.1f * (1f - i / 6.4f)
+            b.obstacles += Obstacle.Block(kind, Extent((mast - wide).toDouble(), mast.toDouble(), z - 0.03, z + 0.03, low, low + 1.05))
         }
         marks += ChartMark.Disc(x, z, 2f, TRIM)
     }
