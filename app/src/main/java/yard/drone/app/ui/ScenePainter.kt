@@ -1,0 +1,517 @@
+package yard.drone.app.ui
+
+import com.google.android.filament.Box
+import com.google.android.filament.Camera
+import com.google.android.filament.ColorGrading
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.IndexBuffer
+import com.google.android.filament.IndirectLight
+import com.google.android.filament.LightManager
+import com.google.android.filament.Material
+import com.google.android.filament.RenderableManager
+import com.google.android.filament.Renderer
+import com.google.android.filament.Scene
+import com.google.android.filament.Skybox
+import com.google.android.filament.SwapChain
+import com.google.android.filament.Texture
+import com.google.android.filament.TextureSampler
+import com.google.android.filament.ToneMapper
+import com.google.android.filament.VertexBuffer
+import com.google.android.filament.View
+import com.google.android.filament.Viewport
+import yard.drone.app.sim.AircraftState
+import java.nio.ByteBuffer
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** What the picture is made of when it is drawn, apart from the map itself. */
+internal class Shot(
+    val eye: AircraftState,
+    val width: Int,
+    val height: Int,
+    val windSpeed: Float = 0f,
+    val windTowardDeg: Float = 0f,
+    /** Where to draw the drone, or null when [eye] is its own camera. */
+    val drone: AircraftState? = null,
+    /** 1 in a hover. */
+    val propSpeed: Float = 0f,
+    /** From high above, haze would hide the map. */
+    val hazy: Boolean = true,
+)
+
+/**
+ * Everything in the 3D picture and how it is lit. [FlightScene] puts it on the screen.
+ * All calls come from one thread. [destroy] has to be called at the end.
+ */
+internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBuffer) {
+    val renderer: Renderer = engine.createRenderer()
+    private val scene = engine.createScene()
+    private val view: View = engine.createView()
+    private val cameraEntity = EntityManager.get().create()
+    private val camera: Camera = engine.createCamera(cameraEntity)
+    private val sun = EntityManager.get().create()
+    private val land: Material = material(load("world.filamat"))
+    private val water: Material = material(load("water.filamat"))
+    private val grading: ColorGrading = ColorGrading.Builder()
+        .toneMapper(ToneMapper.PBRNeutralToneMapper())
+        .contrast(1.05f)
+        .build(engine)
+
+    private var daylight = Daylight.DAY
+    private var skyTexture: Texture? = null
+    private var skybox: Skybox? = null
+
+    /** The sky alone, for the haze, the water, and for the picture that the glass mirrors. */
+    private var skyMirror: Texture? = null
+    private var skyLight: IndirectLight? = null
+    private var surroundings: Surroundings? = null
+    private var mirrorHeight = 10f
+    private val mirror = WaterMirror(engine, scene)
+    private val plainSampler = TextureSampler(TextureSampler.MagFilter.LINEAR)
+    private val skySampler = TextureSampler(
+        TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.CLAMP_TO_EDGE,
+    )
+
+    private class Placed(val entity: Int, val vertices: VertexBuffer, val indices: IndexBuffer)
+
+    private var placed: List<Placed> = emptyList()
+    private var waterLevel: Float? = null
+
+    /** Each goal twice: as the next one, and as one that comes later. */
+    private var goals: List<Pair<Placed?, Placed?>> = emptyList()
+    private var goalsUp: List<Placed> = emptyList()
+    private var body: Placed? = null
+    private var props: List<Placed> = emptyList()
+    private var spin = 0f
+    private var asked = Sharpness(1f, shadows = true, Effects.SOME)
+
+    /** What the sun's shadows are set up for. Null before there is a sun. */
+    private var sunFor: Pair<Daylight, Boolean>? = null
+    private val haze = View.FogOptions()
+
+    init {
+        view.scene = scene
+        view.camera = camera
+        view.setVisibleLayers(0xFF, LAND_LAYER or WATER_LAYER)
+        view.colorGrading = grading
+        scene.addEntity(sun)
+        renderer.clearOptions = Renderer.ClearOptions().apply {
+            clear = true
+            // What shows for the moment before the first map is ready.
+            clearColor = DoubleArray(4) { if (it < 3) linear(Daylight.DAY.horizon[it]).toDouble() else 1.0 }
+        }
+        water.defaultInstance.setParameter("mirror", mirror.picture, plainSampler)
+        use(asked)
+    }
+
+    val hasSky: Boolean get() = skybox != null
+
+    /** Light, sky and haze for a time of day. Both are from [Sky.picture], of [SKY_SIZE] and of [REFLECTION_SIZE]. */
+    fun showSky(light: Daylight, picture: ByteBuffer, reflection: ByteBuffer) {
+        val oldSkybox = skybox
+        val oldTexture = skyTexture
+        val oldMirror = skyMirror
+        val oldLight = skyLight
+        daylight = light
+        val texture = Texture.Builder()
+            .width(SKY_SIZE).height(SKY_SIZE).levels(1)
+            .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
+            .format(Texture.InternalFormat.SRGB8_A8)
+            .build(engine)
+        upload(texture, SKY_SIZE, picture)
+        val small = Texture.Builder()
+            .width(REFLECTION_SIZE).height(REFLECTION_SIZE).levels(REFLECTION_LEVELS)
+            .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
+            .format(Texture.InternalFormat.SRGB8_A8)
+            .usage(Texture.Usage.DEFAULT or Texture.Usage.GEN_MIPMAPPABLE)
+            .build(engine)
+        upload(small, REFLECTION_SIZE, reflection)
+        // Rougher surfaces mirror a smaller, more washed out copy.
+        small.generateMipmaps(engine)
+        skyTexture = texture
+        skyMirror = small
+        val box = Skybox.Builder().environment(texture).showSun(true).intensity(light.skyLux).build(engine)
+        skybox = box
+        scene.skybox = box
+        val lit = lightFrom(small)
+        skyLight = lit
+        scene.indirectLight = lit
+        haze.apply {
+            distance = 60f
+            density = 0.0011f
+            heightFalloff = 0.004f
+            maximumOpacity = 0.85f
+            cutOffDistance = 5_000f
+            // The haze takes the color that the sky has behind it.
+            color = FloatArray(3) { light.skyLux * EXPOSURE }
+            skyColor = small
+        }
+        view.fogOptions = haze
+        water.defaultInstance.apply {
+            setParameter("sky", small, skySampler)
+            setParameter("skyGain", light.skyLux * EXPOSURE)
+            setParameter("sun", light.sun[0], light.sun[1], light.sun[2], GLITTER)
+            setParameter("sunColor", light.sunColor[0], light.sunColor[1], light.sunColor[2])
+        }
+        land.defaultInstance.setParameter("lamps", light.lamps)
+        surroundings?.destroy()
+        surroundings = null
+        placeSun()
+        view.bloomOptions = bloom()
+        oldSkybox?.let(engine::destroySkybox)
+        oldLight?.let(engine::destroyIndirectLight)
+        oldTexture?.let(engine::destroyTexture)
+        oldMirror?.let(engine::destroyTexture)
+        if (placed.isNotEmpty()) lookAround()
+    }
+
+    /** Swaps the map. [waterLevel] is where its water lies, if it has any. */
+    fun show(parts: List<MeshPart>, wet: List<MeshPart>, waterLevel: Float, mirrorHeight: Float) {
+        placed.forEach(::remove)
+        placed = parts.map { place(it).also(::add) } + wet.map { place(it, isWater = true).also(::add) }
+        this.waterLevel = waterLevel.takeIf { wet.isNotEmpty() }
+        this.mirrorHeight = mirrorHeight
+        if (hasSky) lookAround()
+    }
+
+    /** Takes the picture that glass and paint mirror, from over the pad. */
+    private fun lookAround() {
+        val old = surroundings
+        scene.indirectLight = skyLight
+        val next = Surroundings(engine, renderer, scene, mirrorHeight, haze)
+        scene.indirectLight = next.light(daylight)
+        old?.destroy()
+        surroundings = next
+    }
+
+    private fun lightFrom(reflections: Texture): IndirectLight = IndirectLight.Builder()
+        .reflections(reflections)
+        .irradiance(2, daylight.ambient)
+        .intensity(1f / EXPOSURE)
+        .build(engine)
+
+    /** Hands over the gates or targets of a challenge, or null where there is nothing to draw. [markGoal] says which are up. */
+    fun showGoals(parts: List<Pair<MeshPart?, MeshPart?>>) {
+        for ((next, later) in goals) {
+            next?.let(::remove)
+            later?.let(::remove)
+        }
+        goalsUp = emptyList()
+        goals = parts.map { (next, later) -> next?.let(::place) to later?.let(::place) }
+    }
+
+    /** The goal at [next] is bright, the ones after it are plain, and the ones before it are gone. */
+    fun markGoal(next: Int) {
+        for (goal in goalsUp) scene.removeEntity(goal.entity)
+        goalsUp = goals.drop(next).mapIndexedNotNull { i, (bright, plain) -> if (i == 0) bright else plain }
+        goalsUp.forEach(::add)
+    }
+
+    private fun showDrone(craft: AircraftState?, propSpeed: Float, seconds: Float) {
+        if (craft == null) {
+            body?.let { scene.removeEntity(it.entity) }
+            for (prop in props) scene.removeEntity(prop.entity)
+            return
+        }
+        val drone = body ?: place(meshOf(droneFaces(), castsShadow = true)).also { body = it }
+        if (props.isEmpty()) props = MOTOR_SPOTS.map { place(meshOf(propFaces(), castsShadow = false)) }
+        if (!scene.hasEntity(drone.entity)) {
+            add(drone)
+            props.forEach(::add)
+        }
+        spin = (spin + propSpeed * SPIN_PER_SECOND * seconds) % (2f * Math.PI.toFloat())
+        val transforms = engine.transformManager
+        transforms.setTransform(transforms.getInstance(drone.entity), placeOnCraft(craft))
+        for ((i, prop) in props.withIndex()) {
+            val (x, z) = MOTOR_SPOTS[i]
+            // Neighbours turn opposite ways.
+            val turn = if (i == 0 || i == 3) spin else -spin
+            transforms.setTransform(
+                transforms.getInstance(prop.entity),
+                placeOnCraft(craft, Vec3(x, PROP_HEIGHT, z), turn + i),
+            )
+        }
+    }
+
+    fun use(next: Sharpness) {
+        asked = next
+        val best = next.effects == Effects.ALL
+        view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
+            enabled = next.scale < 1f
+            homogeneousScaling = true
+            minScale = next.scale
+            maxScale = next.scale
+            quality = View.QualityLevel.LOW
+        }
+        view.setShadowingEnabled(next.shadows)
+        view.setShadowType(if (best) View.ShadowType.DPCF else View.ShadowType.PCF)
+        view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = best }
+        view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
+            enabled = next.effects >= Effects.MANY
+            radius = 0.8f
+            power = 1.2f
+            intensity = 1.1f
+            resolution = 0.5f
+            // Without this, flat ground shades itself in a fine pattern.
+            bias = 0.02f
+            quality = if (best) View.QualityLevel.MEDIUM else View.QualityLevel.LOW
+            lowPassFilter = View.QualityLevel.HIGH
+            upsampling = if (best) View.QualityLevel.HIGH else View.QualityLevel.LOW
+        }
+        view.bloomOptions = bloom()
+        if (hasSky) placeSun()
+    }
+
+    private fun bloom() = View.BloomOptions().apply {
+        enabled = asked.effects >= Effects.SOME
+        strength = daylight.bloom
+        resolution = 256
+        levels = 5
+        threshold = true
+    }
+
+    private fun placeSun() {
+        val high = asked.effects == Effects.ALL
+        if (sunFor == daylight to high) return
+        engine.lightManager.destroy(sun)
+        LightManager.Builder(LightManager.Type.SUN)
+            .color(daylight.sunColor[0], daylight.sunColor[1], daylight.sunColor[2])
+            .intensity(daylight.sunLux)
+            .direction(-daylight.sun[0], -daylight.sun[1], -daylight.sun[2])
+            .sunAngularRadius(if (daylight == Daylight.DAY) 0.6f else 1.1f)
+            .sunHaloSize(6f)
+            .sunHaloFalloff(60f)
+            .castShadows(true)
+            .shadowOptions(
+                LightManager.ShadowOptions().apply {
+                    mapSize = if (high) 2048 else 1024
+                    shadowCascades = if (high) 4 else 2
+                    shadowFar = if (high) 260f else 110f
+                    stable = true
+                },
+            )
+            .build(engine, sun)
+        sunFor = daylight to high
+    }
+
+    /** Draws one picture onto [chain]. False means the graphics chip is still busy with earlier ones. */
+    fun draw(chain: SwapChain, frameNanos: Long, shot: Shot, seconds: Float, clock: Float): Boolean {
+        val width = shot.width
+        val height = shot.height
+        view.viewport = Viewport(0, 0, width, height)
+        if (haze.enabled != shot.hazy) {
+            haze.enabled = shot.hazy
+            view.fogOptions = haze
+        }
+        camera.setProjection(CAMERA_FOV_H_DEGREES, width.toDouble() / height, NEAR, FAR, Camera.Fov.HORIZONTAL)
+        val at = cameraAxes(shot.eye)
+        showDrone(shot.drone.takeIf { placed.isNotEmpty() }, shot.propSpeed, seconds)
+        camera.lookAt(
+            at.eye[0], at.eye[1], at.eye[2],
+            at.eye[0] + at.ahead[0], at.eye[1] + at.ahead[1], at.eye[2] + at.ahead[2],
+            at.up[0], at.up[1], at.up[2],
+        )
+        val toward = Math.toRadians(shot.windTowardDeg.toDouble())
+        val east = sin(toward).toFloat() * shot.windSpeed / 10f
+        val south = -cos(toward).toFloat() * shot.windSpeed / 10f
+        land.defaultInstance.setParameter("wind", east, south, clock, 0f)
+        water.defaultInstance.setParameter("wind", east, south, clock, 0f)
+
+        val level = waterLevel
+        val mirrors = level != null && hasSky && shot.hazy && asked.effects >= Effects.SOME && shot.eye.y > level
+        water.defaultInstance.setParameter("mirrored", if (mirrors) 1f else 0f)
+        if (mirrors) {
+            val share = asked.scale * if (asked.effects == Effects.ALL) 0.75f else 0.5f
+            if (mirror.fit((width * share).toInt(), (height * share).toInt())) {
+                water.defaultInstance.setParameter("mirror", mirror.picture, plainSampler)
+            }
+            mirror.aim(camera, width.toDouble() / height, level!!.toDouble(), haze)
+        }
+        if (!renderer.beginFrame(chain, frameNanos)) return false
+        if (mirrors) renderer.render(mirror.view)
+        renderer.render(view)
+        return true
+    }
+
+    fun destroy() {
+        clear()
+        surroundings?.destroy()
+        mirror.destroy()
+        skybox?.let(engine::destroySkybox)
+        skyLight?.let(engine::destroyIndirectLight)
+        skyTexture?.let(engine::destroyTexture)
+        skyMirror?.let(engine::destroyTexture)
+        engine.destroyColorGrading(grading)
+        engine.destroyEntity(sun)
+        engine.destroyRenderer(renderer)
+        engine.destroyView(view)
+        engine.destroyScene(scene)
+        engine.destroyCameraComponent(cameraEntity)
+        engine.destroyMaterial(land)
+        engine.destroyMaterial(water)
+        EntityManager.get().destroy(sun)
+        EntityManager.get().destroy(cameraEntity)
+    }
+
+    private fun clear() {
+        showGoals(emptyList())
+        placed.forEach(::remove)
+        placed = emptyList()
+        body?.let(::remove)
+        body = null
+        props.forEach(::remove)
+        props = emptyList()
+    }
+
+    private fun add(part: Placed) = scene.addEntity(part.entity)
+
+    private fun remove(part: Placed) {
+        scene.removeEntity(part.entity)
+        engine.destroyEntity(part.entity)
+        engine.destroyVertexBuffer(part.vertices)
+        engine.destroyIndexBuffer(part.indices)
+        EntityManager.get().destroy(part.entity)
+    }
+
+    private fun place(part: MeshPart): Placed = place(part, isWater = false)
+
+    private fun place(part: MeshPart, isWater: Boolean): Placed {
+        val vertices = VertexBuffer.Builder()
+            .bufferCount(1)
+            .vertexCount(part.vertexCount)
+            .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, VERTEX_BYTES)
+            .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.SHORT4, 12, VERTEX_BYTES)
+            .normalized(VertexBuffer.VertexAttribute.TANGENTS)
+            .attribute(VertexBuffer.VertexAttribute.COLOR, 0, VertexBuffer.AttributeType.UBYTE4, 20, VERTEX_BYTES)
+            .normalized(VertexBuffer.VertexAttribute.COLOR)
+            .attribute(VertexBuffer.VertexAttribute.CUSTOM0, 0, VertexBuffer.AttributeType.UBYTE4, 24, VERTEX_BYTES)
+            .normalized(VertexBuffer.VertexAttribute.CUSTOM0)
+            .build(engine)
+        vertices.setBufferAt(engine, 0, part.vertices)
+        val indices = IndexBuffer.Builder()
+            .indexCount(part.indexCount)
+            .bufferType(IndexBuffer.Builder.IndexType.USHORT)
+            .build(engine)
+        indices.setBuffer(engine, part.indices)
+        val entity = EntityManager.get().create()
+        RenderableManager.Builder(1)
+            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertices, indices)
+            .material(0, (if (isWater) water else land).defaultInstance)
+            .boundingBox(Box(part.center, part.half))
+            .layerMask(0xFF, if (isWater) WATER_LAYER else LAND_LAYER)
+            .castShadows(part.castsShadow)
+            .receiveShadows(true)
+            .build(engine, entity)
+        engine.transformManager.create(entity)
+        return Placed(entity, vertices, indices)
+    }
+
+    private fun material(code: ByteBuffer): Material = Material.Builder().payload(code, code.remaining()).build(engine)
+
+    private fun upload(texture: Texture, size: Int, pixels: ByteBuffer) = texture.setImage(
+        engine, 0, 0, 0, 0, size, size, 6,
+        Texture.PixelBufferDescriptor(pixels, Texture.Format.RGBA, Texture.Type.UBYTE),
+    )
+
+    /** A small picture of everything around the pad, taken once for each map and time of day. */
+    private inner class Surroundings(
+        private val engine: Engine, renderer: Renderer, scene: Scene, height: Float, fog: View.FogOptions,
+    ) {
+        private val picture = Texture.Builder()
+            .width(REFLECTION_SIZE).height(REFLECTION_SIZE).levels(REFLECTION_LEVELS)
+            .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
+            .format(Texture.InternalFormat.SRGB8_A8)
+            .usage(Texture.Usage.COLOR_ATTACHMENT or Texture.Usage.SAMPLEABLE or Texture.Usage.GEN_MIPMAPPABLE)
+            .build(engine)
+        private var light: IndirectLight? = null
+
+        init {
+            val depth = depthTexture(engine, REFLECTION_SIZE, REFLECTION_SIZE)
+            val eye = EntityManager.get().create()
+            val lens = engine.createCamera(eye)
+            lens.setProjection(90.0, 1.0, 0.5, FAR, Camera.Fov.VERTICAL)
+            val h = height.toDouble()
+            val sides = ArrayList<Pair<View, com.google.android.filament.RenderTarget>>()
+            for ((face, way) in WAYS) {
+                val (ahead, up) = way
+                lens.lookAt(0.0, h, 0.0, ahead[0], h + ahead[1], ahead[2], up[0], up[1], up[2])
+                val target = com.google.android.filament.RenderTarget.Builder()
+                    .texture(com.google.android.filament.RenderTarget.AttachmentPoint.COLOR, picture)
+                    .face(com.google.android.filament.RenderTarget.AttachmentPoint.COLOR, face)
+                    .texture(com.google.android.filament.RenderTarget.AttachmentPoint.DEPTH, depth)
+                    .build(engine)
+                val side = plainView(engine, scene, lens, REFLECTION_SIZE, REFLECTION_SIZE, fog)
+                side.renderTarget = target
+                renderer.renderStandaloneView(side)
+                sides += side to target
+            }
+            picture.generateMipmaps(engine)
+            for ((side, target) in sides) {
+                engine.destroyView(side)
+                engine.destroyRenderTarget(target)
+            }
+            engine.destroyTexture(depth)
+            engine.destroyCameraComponent(eye)
+            EntityManager.get().destroy(eye)
+        }
+
+        fun light(day: Daylight): IndirectLight = IndirectLight.Builder()
+            .reflections(picture)
+            .irradiance(2, day.ambient)
+            .intensity(1f / EXPOSURE)
+            .build(engine).also { light = it }
+
+        fun destroy() {
+            light?.let(engine::destroyIndirectLight)
+            engine.destroyTexture(picture)
+        }
+    }
+
+    companion object {
+        const val SKY_SIZE = 512
+        const val REFLECTION_SIZE = 128
+        private const val REFLECTION_LEVELS = 8
+        const val LAND_LAYER = 1
+        const val WATER_LAYER = 2
+        const val NEAR = 0.1
+        const val FAR = 2_500.0
+
+        /** What Filament's usual camera makes of one lux: f/16, 1/125 s, ISO 100. */
+        private const val EXPOSURE = 1f / (1.2f * 32_000f)
+        private const val GLITTER = 9f
+
+        /** Radians. Far slower than real propellers, which would only flicker on a screen. */
+        private const val SPIN_PER_SECOND = 38f
+
+        /** For each side of the box: where the camera looks, and which way is up in the texture. */
+        private val WAYS = listOf(
+            Texture.CubemapFace.POSITIVE_X to (doubleArrayOf(1.0, 0.0, 0.0) to doubleArrayOf(0.0, -1.0, 0.0)),
+            Texture.CubemapFace.NEGATIVE_X to (doubleArrayOf(-1.0, 0.0, 0.0) to doubleArrayOf(0.0, -1.0, 0.0)),
+            Texture.CubemapFace.POSITIVE_Y to (doubleArrayOf(0.0, 1.0, 0.0) to doubleArrayOf(0.0, 0.0, 1.0)),
+            Texture.CubemapFace.NEGATIVE_Y to (doubleArrayOf(0.0, -1.0, 0.0) to doubleArrayOf(0.0, 0.0, -1.0)),
+            Texture.CubemapFace.POSITIVE_Z to (doubleArrayOf(0.0, 0.0, 1.0) to doubleArrayOf(0.0, -1.0, 0.0)),
+            Texture.CubemapFace.NEGATIVE_Z to (doubleArrayOf(0.0, 0.0, -1.0) to doubleArrayOf(0.0, -1.0, 0.0)),
+        )
+
+        private fun linear(value: Float): Float = Math.pow(value.toDouble(), 2.2).toFloat()
+    }
+}
+
+/** A view for a picture that only shows up inside another one: no shadows, no finishing touches, no water. */
+internal fun plainView(engine: Engine, scene: Scene, camera: Camera, width: Int, height: Int, fog: View.FogOptions): View =
+    engine.createView().apply {
+        this.scene = scene
+        this.camera = camera
+        viewport = Viewport(0, 0, width, height)
+        isPostProcessingEnabled = false
+        setShadowingEnabled(false)
+        setVisibleLayers(0xFF, ScenePainter.LAND_LAYER)
+        fogOptions = fog
+    }
+
+internal fun depthTexture(engine: Engine, width: Int, height: Int): Texture = Texture.Builder()
+    .width(width).height(height).levels(1)
+    .usage(Texture.Usage.DEPTH_ATTACHMENT)
+    .format(Texture.InternalFormat.DEPTH24)
+    .build(engine)

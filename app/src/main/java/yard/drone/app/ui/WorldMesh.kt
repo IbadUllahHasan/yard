@@ -27,7 +27,7 @@ internal class MeshPart(
     val castsShadow: Boolean,
 )
 
-/** Position (3 floats), the way it faces (4 shorts), color (4 bytes), finish (4 bytes). */
+/** Position (3 floats), the way it faces (4 shorts), color and pattern (4 bytes), finish (4 bytes). */
 internal const val VERTEX_BYTES = 28
 private const val PART_METERS = 100f
 private const val FAR_PART_METERS = 1_500f
@@ -37,6 +37,8 @@ private const val MAX_VERTICES = 65_000
 
 internal fun meshParts(world: BuiltWorld): List<MeshPart> =
     partsOf(world.ground, castsShadow = false) + partsOf(world.solid, castsShadow = true)
+
+internal fun waterParts(world: BuiltWorld): List<MeshPart> = partsOf(world.water, castsShadow = false)
 
 private fun partsOf(faces: List<WorldFace>, castsShadow: Boolean): List<MeshPart> =
     faces.groupBy { face ->
@@ -82,7 +84,7 @@ internal fun meshOf(faces: List<WorldFace>, castsShadow: Boolean): MeshPart {
             }
             val n = face.normals?.get(i) ?: face.normal
             for (part in facing(n.x, n.y, -n.z)) vertices.putShort((part * 32767f).roundToInt().toShort())
-            putColor(vertices, face.colors?.get(i) ?: face.color, face.shade?.get(i) ?: 1f)
+            putColor(vertices, face.colors?.get(i) ?: face.color, face.shade?.get(i) ?: 1f, face.finish.pattern)
             putFinish(vertices, face.finish)
         }
         val flipped = windsAwayFrom(face)
@@ -127,9 +129,11 @@ private fun windsAwayFrom(face: WorldFace): Boolean {
     return x * face.normal.x + y * face.normal.y - z * face.normal.z < 0f
 }
 
-private fun putColor(into: ByteBuffer, color: Color, shade: Float) {
+private fun putColor(into: ByteBuffer, color: Color, shade: Float, pattern: Pattern) {
     fun byte(value: Float) = (value * shade * 255f).roundToInt().coerceIn(0, 255).toByte()
-    into.put(byte(color.red)).put(byte(color.green)).put(byte(color.blue)).put(-1)
+    into.put(byte(color.red)).put(byte(color.green)).put(byte(color.blue))
+    // The middle of the sixteenth that stands for the pattern, so that rounding cannot turn it into its neighbor.
+    into.put((pattern.number * 16 + 8).toByte())
 }
 
 private fun putFinish(into: ByteBuffer, finish: Finish) {

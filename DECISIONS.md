@@ -96,6 +96,14 @@ A mission sits beside the gate race and precision landing, and uses the same fli
 
 Yard has no internet access. A file can go wherever the pilot keeps things, and loading one never lowers a result.
 
+## Mirrors instead of ray tracing
+
+Filament has no ray tracing, and phones that could do it are few. Lakes and the sea are level, so a second picture from below the surface is exact, and only maps with water pay for it. Glass mirrors one picture taken over the pad. That is wrong up close and looks right from a drone.
+
+## Rooms are drawn by the material
+
+Behind each pane the material works out a box of a room along the line of sight. It costs no triangles, and the lights in it can come on at sunset.
+
 ## Trees sway but their obstacles do not
 
 In the strongest wind a treetop moves by up to about 20 cm, about the drone's own radius.

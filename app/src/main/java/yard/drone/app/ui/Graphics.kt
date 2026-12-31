@@ -7,13 +7,28 @@ internal enum class Graphics(val label: String) {
     HIGH("High"),
 }
 
+/** What the light does beyond lighting things. Each has all of the ones before it. */
+internal enum class Effects {
+    /** Water and glass mirror only what was drawn when the map was loaded. */
+    NONE,
+
+    /** Water mirrors the map as it is now, and bright things glow. */
+    SOME,
+
+    /** Corners and the ground under things are darker, as they are outdoors. */
+    MANY,
+
+    /** Shadows get softer further from what throws them, and the mirror is sharper. */
+    ALL,
+}
+
 /** What the renderer is asked for. [scale] is the share of the screen's sharpness, each way. */
-internal data class Sharpness(val scale: Float, val shadows: Boolean)
+internal data class Sharpness(val scale: Float, val shadows: Boolean, val effects: Effects)
 
 /**
- * Keeps the Auto picture smooth. When too many frames come late it makes the picture less sharp, and
- * at last drops the shadows. When all has been well for a while it tries the step back up, and waits
- * longer before the next try each time that did not hold.
+ * Keeps the Auto picture smooth. When too many frames come late it first drops the effects that cost the
+ * most, then makes the picture less sharp, and at last drops the shadows. When all has been well for a
+ * while it tries the step back up, and waits longer before the next try each time that did not hold.
  */
 internal class AutoSharpness {
     private var step = 0
@@ -58,11 +73,13 @@ internal class AutoSharpness {
 
     companion object {
         val STEPS = listOf(
-            Sharpness(1f, shadows = true),
-            Sharpness(0.85f, shadows = true),
-            Sharpness(0.7f, shadows = true),
-            Sharpness(0.7f, shadows = false),
-            Sharpness(0.55f, shadows = false),
+            Sharpness(1f, shadows = true, Effects.MANY),
+            Sharpness(1f, shadows = true, Effects.SOME),
+            Sharpness(0.85f, shadows = true, Effects.SOME),
+            Sharpness(0.7f, shadows = true, Effects.SOME),
+            Sharpness(0.7f, shadows = true, Effects.NONE),
+            Sharpness(0.7f, shadows = false, Effects.NONE),
+            Sharpness(0.55f, shadows = false, Effects.NONE),
         )
         private const val WINDOW_MS = 1_000f
         private const val AWAY_MS = 1_000f

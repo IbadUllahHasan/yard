@@ -55,7 +55,7 @@ private class Neighbourhood : Scenery(2026) {
             for (side in listOf(-1f, 1f)) {
                 val near = z + side * ROAD_HALF
                 val far = z + side * WALK_OUT
-                stretches { x0, x1 -> b.addBox(b.ground, x0, 0f, minOf(near, far), x1, WALK_Y, maxOf(near, far), PAVING, foot = 0.8f) }
+                stretches { x0, x1 -> b.addBox(b.ground, x0, 0f, minOf(near, far), x1, WALK_Y, maxOf(near, far), PAVING, Finish.PAVING, foot = 0.8f) }
             }
             for (x in listOf(-CROSS_X, CROSS_X)) {
                 for (side in listOf(-1f, 1f)) crossing(x + side * (ROAD_HALF + 1.6f), z)
@@ -75,7 +75,7 @@ private class Neighbourhood : Scenery(2026) {
                 for (side in listOf(-1f, 1f)) {
                     val near = x + side * ROAD_HALF
                     val far = x + side * WALK_OUT
-                    b.addBox(b.ground, minOf(near, far), 0f, from, maxOf(near, far), WALK_Y, to, PAVING, foot = 0.8f)
+                    b.addBox(b.ground, minOf(near, far), 0f, from, maxOf(near, far), WALK_Y, to, PAVING, Finish.PAVING, foot = 0.8f)
                 }
             }
         }
@@ -127,6 +127,11 @@ private class Neighbourhood : Scenery(2026) {
         val garageSide = if (random.nextBoolean()) 1f else -1f
         val houseX = x - garageSide * 1.9f
         val eaves = 2.75f * floors + 0.25f
+        val cladding = when {
+            wall.red > wall.blue + 0.3f -> Finish.BRICK
+            (x * 7f + streetZ).toInt() % 3 != 0 -> Finish.SIDING
+            else -> Finish.MATTE
+        }
 
         fun slab(x0: Float, b0: Float, x1: Float, b1: Float, y: Float, color: Color, finish: Finish = Finish.MATTE) =
             b.addSlab(b.ground, minOf(x0, x1), minOf(z(b0), z(b1)), maxOf(x0, x1), maxOf(z(b0), z(b1)), y, color, finish)
@@ -139,7 +144,7 @@ private class Neighbourhood : Scenery(2026) {
         slab(x - half, WALK_OUT, x + half, STREET_Z, LAWN_Y, tint(Color(0xFF78994F), 0.92f + random.nextFloat() * 0.16f), Finish.GRASS)
 
         val house = ObstacleKind.HOUSE
-        solid(house, houseX - wide, 0f, near, houseX + wide, eaves, far, wall, foot = 0.72f)
+        solid(house, houseX - wide, 0f, near, houseX + wide, eaves, far, wall, cladding, foot = 0.72f)
         val over = 0.45f
         val ridgeNorth = random.nextFloat() < 0.4f
         val span = if (ridgeNorth) wide + over else (far - near) / 2f + over
@@ -148,10 +153,10 @@ private class Neighbourhood : Scenery(2026) {
             houseX - wide - over, minOf(z(near - over), z(far + over)),
             houseX + wide + over, maxOf(z(near - over), z(far + over)),
             eaves - 0.12f, eaves + span * (0.55f + random.nextFloat() * 0.15f),
-            roof, wall, over, ridgeNorth,
+            roof, wall, over, ridgeNorth, cladding,
         )
         if (!ridgeNorth) {
-            solid(house, houseX - wide * 0.6f, eaves, far - 2.6f, houseX - wide * 0.6f + 0.8f, eaves + span * 0.75f + 0.7f, far - 1.9f, Color(0xFF9A5B48))
+            solid(house, houseX - wide * 0.6f, eaves, far - 2.6f, houseX - wide * 0.6f + 0.8f, eaves + span * 0.75f + 0.7f, far - 1.9f, Color(0xFF9A5B48), Finish.BRICK)
         }
         mark(houseX - wide, minOf(z(near), z(far)), houseX + wide, maxOf(z(near), z(far)), roof)
 
@@ -162,6 +167,7 @@ private class Neighbourhood : Scenery(2026) {
         for (post in listOf(-1.05f, 0.95f)) {
             solid(house, houseX + post, 0.16f, near - 1.1f, houseX + post + 0.1f, 2.4f, near - 1f, TRIM)
         }
+        solid(house, houseX - 0.12f, 2.28f, near - 0.62f, houseX + 0.12f, 2.4f, near - 0.38f, Color(0xFFFFE2A8), Finish.LAMP)
         for (floor in 0 until floors) {
             val sill = 0.95f + 2.75f * floor
             for (at in listOf(-wide + 1.35f, 0f, wide - 1.35f)) {
@@ -176,12 +182,12 @@ private class Neighbourhood : Scenery(2026) {
 
         val garage0 = houseX + garageSide * wide
         val garage1 = garage0 + garageSide * 3.3f
-        solid(house, garage0, 0f, near + 1.2f, garage1, 2.5f, near + 6.8f, wall, foot = 0.72f)
+        solid(house, garage0, 0f, near + 1.2f, garage1, 2.5f, near + 6.8f, wall, cladding, foot = 0.72f)
         solid(house, garage0, 2.5f, near + 0.95f, garage1 + garageSide * 0.25f, 2.68f, near + 7.05f, roof)
-        solid(house, garage0 + garageSide * 0.35f, 0f, near + 1.16f, garage1 - garageSide * 0.35f, 2.1f, near + 1.2f, TRIM, Finish.PAINT)
+        solid(house, garage0 + garageSide * 0.35f, 0f, near + 1.16f, garage1 - garageSide * 0.35f, 2.1f, near + 1.2f, TRIM, Finish.SIDING)
         mark(minOf(garage0, garage1), minOf(z(near + 1.2f), z(near + 6.8f)), maxOf(garage0, garage1), maxOf(z(near + 1.2f), z(near + 6.8f)), roof)
         slab(garage0 + garageSide * 0.2f, ROAD_HALF, garage1 - garageSide * 0.1f, near + 1.2f, WALK_Y + 0.03f, Color(0xFFABA79E), Finish.ASPHALT)
-        slab(houseX - 0.6f, WALK_OUT, houseX + 0.6f, near - 1.1f, PATH_Y, PAVING)
+        slab(houseX - 0.6f, WALK_OUT, houseX + 0.6f, near - 1.1f, PATH_Y, PAVING, Finish.PAVING)
         if (random.nextFloat() < 0.55f) car((garage0 + garage1) / 2f, z(near - 3.4f), eastWest = false)
 
         // Hedge or low flower bed at the front, on the side away from the driveway.
@@ -207,19 +213,19 @@ private class Neighbourhood : Scenery(2026) {
                 val x0 = x - 3.6f
                 val x1 = x + 2.6f
                 val z0 = minOf(z(deep + 2f), z(deep + 6.4f))
-                b.addSlab(b.ground, x0 - 0.7f, z0 - 0.7f, x1 + 0.7f, z0 + 5.1f, PATH_Y, PAVING)
+                b.addSlab(b.ground, x0 - 0.7f, z0 - 0.7f, x1 + 0.7f, z0 + 5.1f, PATH_Y, PAVING, Finish.PAVING)
                 b.addSlab(b.ground, x0, z0, x1, z0 + 4.4f, PAINT_Y, Color(0xFF3FA3C4), Finish.GLOSS)
                 mark(x0, z0, x1, z0 + 4.4f, Color(0xFF3FA3C4))
             }
             1 -> {
                 val zc = z(44f)
-                b.addSolidBox(ObstacleKind.BUILDING, x + 3.2f, 0f, zc - 1.4f, x + 6.6f, 2.1f, zc + 1.4f, WOOD, foot = 0.7f)
-                b.addGable(ObstacleKind.BUILDING, x + 2.9f, zc - 1.7f, x + 6.9f, zc + 1.7f, 2f, 3f, Color(0xFF4E5560), WOOD, 0.3f, ridgeNorth = false)
+                b.addSolidBox(ObstacleKind.BUILDING, x + 3.2f, 0f, zc - 1.4f, x + 6.6f, 2.1f, zc + 1.4f, WOOD, Finish.PLANKS, foot = 0.7f)
+                b.addGable(ObstacleKind.BUILDING, x + 2.9f, zc - 1.7f, x + 6.9f, zc + 1.7f, 2f, 3f, Color(0xFF4E5560), WOOD, 0.3f, ridgeNorth = false, Finish.PLANKS)
             }
             else -> tree(x + 4.6f, z(43f), 4f + random.nextFloat() * 2.4f, 1.8f + random.nextFloat() * 0.7f)
         }
         if (random.nextFloat() < 0.75f) tree(x - 5.6f, z(43.5f), 4.2f + random.nextFloat() * 3f, 1.7f + random.nextFloat() * 0.8f)
-        b.addSlab(b.ground, x - 4f, minOf(z(far), z(far + 3f)), x + 2.5f, maxOf(z(far), z(far + 3f)), PATH_Y, Color(0xFFB59A7A))
+        b.addSlab(b.ground, x - 4f, minOf(z(far), z(far + 3f)), x + 2.5f, maxOf(z(far), z(far + 3f)), PATH_Y, Color(0xFFB59A7A), Finish.PLANKS)
     }
 
     /** The open middle: the pad, a path from street to street, trees, benches and a playground. */

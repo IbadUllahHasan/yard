@@ -191,6 +191,12 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
                     OptionChip(wind.label, wind == model.wind, Modifier.weight(1f)) { model.selectWind(wind) }
                 }
             }
+            SideHeading("Light")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (light in Daylight.entries) {
+                    OptionChip(light.label, light == model.light, Modifier.weight(1f)) { model.selectLight(light) }
+                }
+            }
         }
         Column(
             Modifier.align(Alignment.BottomEnd).padding(24.dp).width(190.dp),

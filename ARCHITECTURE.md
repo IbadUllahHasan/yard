@@ -8,13 +8,15 @@ The picture stays on the existing camera: y is up, and the ground is x/z. Flight
 
 ## Picture
 
-`FlightScene` draws the flight picture with [Filament](https://github.com/google/filament) on a `SurfaceView` that lies under the Compose readouts. The surface keeps its size when the settings open, and only the viewport on it narrows. The home arrow and the crosshair are still drawn by Compose, with `cameraPoint`. A test holds `cameraPoint` and the 3D camera to the same view.
+`ScenePainter` draws the flight picture with [Filament](https://github.com/google/filament), and `FlightScene` puts it on a `SurfaceView` that lies under the Compose readouts. The surface keeps its size when the settings open, and only the viewport on it narrows. The home arrow and the crosshair are still drawn by Compose, with `cameraPoint`. A test holds `cameraPoint` and the 3D camera to the same view.
 
-A map is a `BuiltWorld`: flat pieces from `WorldBuilder`, obstacles, and minimap marks. `meshParts` cuts the pieces into 100 m stretches, so that whatever is outside the picture is skipped. All of them use one material, `materials/world.mat`. Nothing is loaded from picture or model files: the sky with its clouds comes from `Sky`, and maps and sky are worked out off the main thread.
+A map is a `BuiltWorld`: flat pieces from `WorldBuilder`, obstacles, and minimap marks. `meshParts` cuts the pieces into 100 m stretches, so that whatever is outside the picture is skipped. Water uses `materials/water.mat`, and everything else `materials/world.mat`. A `Finish` can name a `Pattern`, such as bricks or a window with a room behind it, which the material draws from the position alone. Nothing is loaded from picture or model files: the sky with its clouds comes from `Sky`, and maps and sky are worked out off the main thread.
 
 The scene is right-handed, so its z is the map's z the other way around. `cameraAxes` and `meshParts` are the only places that turn it.
 
-`Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto. It lowers the resolution in steps, then drops the shadows, and tries the way back up when the picture has been smooth for a while.
+`Daylight` holds the sun, sky and lamps of a time of day. When a map or the light changes, `ScenePainter` takes one small picture all around the pad, and glass and paint mirror that. `WaterMirror` draws the scene a second time in each frame, from as far below the water as the camera is above it, and the water shows that picture where it lies.
+
+`Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto. It drops the `Effects` that cost the most, lowers the resolution in steps, then drops the shadows, and tries the way back up when the picture has been smooth for a while.
 
 ## Physics
 

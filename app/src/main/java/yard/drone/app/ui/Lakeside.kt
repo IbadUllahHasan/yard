@@ -24,7 +24,8 @@ private val GRASS_HIGH = Color(0xFF5F8748)
 private val SAND = Color(0xFFD8C79A)
 private val STONE = Color(0xFF9B9A92)
 private val BED = Color(0xFF5B6B52)
-private val DEEP = Color(0xFF2F6F92)
+private val DEEP = Color(0xFF1F5468)
+private val SHALLOW = Color(0xFF6E9A82)
 
 internal val lakesideWorld: BuiltWorld by lazy { Lakeside().build() }
 
@@ -38,7 +39,7 @@ private class Lakeside : Scenery(77) {
     fun build(): BuiltWorld {
         b.addHills(GRASS_LOW, Color(0xFF557B50))
         b.addTerrain(land, ::colorAt) { steep -> if (steep > 0.25f) Finish.ROCK else Finish.GRASS }
-        b.addSlab(b.ground, -260f, -120f, 260f, 260f, WATER_Y, DEEP, Finish.WATER)
+        b.addWater(land, -260f, -120f, 260f, 260f, 5f, SHALLOW, DEEP, 3f)
         chart()
         jetty()
         bridge()
@@ -56,6 +57,8 @@ private class Lakeside : Scenery(77) {
             chartSky = Color(0xFFB7D4EA),
             marks = marks + padMarks(),
             terrain = land,
+            water = b.water,
+            waterLevel = WATER_Y,
             tourRadius = 120f,
             tourHeight = 62f,
         )
@@ -127,7 +130,7 @@ private class Lakeside : Scenery(77) {
         val from = 38f
         val to = 76f
         fun deck(x0: Float, z0: Float, x1: Float, z1: Float) {
-            b.addSolidBox(kind, x0, top - 0.14f, z0, x1, top, z1, WOOD)
+            b.addSolidBox(kind, x0, top - 0.14f, z0, x1, top, z1, WOOD, Finish.PLANKS)
             mark(x0, z0, x1, z1, WOOD)
         }
         var z = from
@@ -167,15 +170,15 @@ private class Lakeside : Scenery(77) {
         val y = y(x, z)
         val house = ObstacleKind.HOUSE
         val wood = Color(0xFF8A5F3C)
-        b.addSolidBox(house, x - 4.5f, y - 1.5f, z - 3.5f, x + 4.5f, y + 3f, z + 3.5f, wood, foot = 0.72f)
-        b.addGable(house, x - 5.2f, z - 4.2f, x + 5.2f, z + 4.2f, y + 2.85f, y + 5.9f, Color(0xFF4F6B4A), wood, 0.7f, ridgeNorth = false)
+        b.addSolidBox(house, x - 4.5f, y - 1.5f, z - 3.5f, x + 4.5f, y + 3f, z + 3.5f, wood, Finish.SIDING, foot = 0.72f)
+        b.addGable(house, x - 5.2f, z - 4.2f, x + 5.2f, z + 4.2f, y + 2.85f, y + 5.9f, Color(0xFF4F6B4A), wood, 0.7f, ridgeNorth = false, Finish.SIDING)
         b.addSolidBox(house, x + 2.2f, y + 3f, z - 1.8f, x + 3f, y + 6.6f, z - 1f, STONE)
         b.addSolidBox(house, x - 0.55f, y, z + 3.5f, x + 0.55f, y + 2.1f, z + 3.54f, Color(0xFF3E5B4A), Finish.PAINT)
         for (at in listOf(-2.8f, 2.8f)) {
             window(x + at, y + 1f, z + 3.5f, 1f)
             window(x + at, y + 1f, z - 3.5f, -1f)
         }
-        b.addSolidBox(house, x - 4.5f, y - 1f, z + 3.6f, x + 4.5f, y + 0.12f, z + 6f, WOOD)
+        b.addSolidBox(house, x - 4.5f, y - 1f, z + 3.6f, x + 4.5f, y + 0.12f, z + 6f, WOOD, Finish.PLANKS)
         mark(x - 4.5f, z - 3.5f, x + 4.5f, z + 3.5f, wood)
     }
 

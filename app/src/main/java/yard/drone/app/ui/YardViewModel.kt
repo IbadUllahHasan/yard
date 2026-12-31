@@ -206,6 +206,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         private set
     internal var graphics by mutableStateOf(Graphics.AUTO)
         private set
+    internal var light by mutableStateOf(Daylight.DAY)
+        private set
 
     internal var viewFrom by mutableStateOf(ViewFrom.CAMERA)
         private set
@@ -648,6 +650,11 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         save("graphics", next)
     }
 
+    internal fun selectLight(next: Daylight) {
+        light = next
+        save("light", next)
+    }
+
     internal fun selectView(next: ViewFrom) {
         viewFrom = next
         chase.reset(aircraft.yawDeg)
@@ -798,6 +805,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         units = saved("units", Units.METRIC)
         stickSize = saved("stick_size", StickSize.MEDIUM)
         graphics = saved("graphics", Graphics.AUTO)
+        light = saved("light", Daylight.DAY)
         physicsMode = saved("phys_mode", PhysicsMode.NORMAL)
         if (physicsMode != PhysicsMode.ATTI) mode = speedOf(physicsMode)
         loadParams()

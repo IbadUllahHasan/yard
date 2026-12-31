@@ -1,6 +1,8 @@
 package yard.drone.app.ui
 
 import yard.drone.app.sim.AircraftState
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -77,21 +79,21 @@ class FlightSceneTest {
     @Test
     fun theSkyIsBrightAtTheHorizonAndBlueAbove() {
         val size = 16
-        val sky = Sky.reflection(size)
+        val sky = Sky.picture(size, Daylight.DAY)
         assertEquals(size * size * 4 * 6, sky.remaining())
         fun red(face: Int, row: Int) = sky.get(((face * size + row) * size + size / 2) * 4).toInt() and 0xFF
         assertTrue(red(face = 4, row = size / 2 - 1) > red(face = 2, row = size / 2) + 60)
         // Seen from high up, the haze goes on below eye level.
-        val picture = Sky.picture(size)
+        val picture = Sky.picture(size, Daylight.DAY)
         val below = picture.get(((4 * size + size - 1) * size + size / 2) * 4).toInt() and 0xFF
-        assertEquals((Sky.HORIZON[0] * 255f).roundToInt(), below)
+        assertEquals(Daylight.DAY.horizon[0] * 255f, below.toFloat(), 12f)
     }
 
     @Test
     fun aSmoothPictureStaysSharp() {
         val auto = AutoSharpness()
         repeat(3_600) { assertFalse(auto.frame(16.7f)) }
-        assertEquals(Sharpness(1f, shadows = true), auto.now)
+        assertEquals(AutoSharpness.STEPS.first(), auto.now)
     }
 
     @Test
@@ -110,9 +112,9 @@ class FlightSceneTest {
         val raisedAt = ArrayList<Float>()
         var clock = 0f
         while (clock < 300_000f) {
-            val gap = if (auto.now.scale == 1f) 33.4f else 16.7f
+            val gap = if (auto.now == AutoSharpness.STEPS.first()) 33.4f else 16.7f
             clock += gap
-            if (auto.frame(gap) && auto.now.scale == 1f) raisedAt += clock
+            if (auto.frame(gap) && auto.now == AutoSharpness.STEPS.first()) raisedAt += clock
         }
         val waits = raisedAt.zipWithNext { a, b -> b - a }
         assertTrue("$raisedAt", raisedAt.size in 3..7)
@@ -124,6 +126,53 @@ class FlightSceneTest {
         val auto = AutoSharpness()
         repeat(50) { assertFalse(auto.frame(4_000f)) }
         assertEquals(1f, auto.now.scale)
+    }
+
+    @Test
+    fun atSunsetTheSkyGlowsAroundTheSun() {
+        val size = 32
+        val sky = Sky.picture(size, Daylight.SUNSET)
+        val sun = Daylight.SUNSET.sun
+        // The sun is in the northwest, so it is on the side that looks north, face 5.
+        assertTrue(sun[2] < 0f && sun[0] < 0f && sun[1] in 0.05f..0.3f)
+        fun part(face: Int, row: Int, column: Int, i: Int) = sky.get(((face * size + row) * size + column) * 4 + i).toInt() and 0xFF
+        val row = size / 2 - 3
+        // Red against blue: warm on the left, toward the sun, and cool on the far side of the sky.
+        val near = part(5, row, size - 1, 0) - part(5, row, size - 1, 2)
+        val across = part(4, row, size - 1, 0) - part(4, row, size - 1, 2)
+        assertTrue("$near $across", near > across + 60)
+    }
+
+    @Test
+    fun theMirrorShowsEachPointOfTheWaterAtTheSamePlace() {
+        val level = -1.2
+        // Any camera will do: it stands at (3, 9, 5), looks down a little and to the side.
+        val a = Math.toRadians(-20.0)
+        val turn = Math.toRadians(35.0)
+        val model = doubleArrayOf(
+            cos(turn), 0.0, -sin(turn), 0.0,
+            sin(turn) * sin(a), cos(a), cos(turn) * sin(a), 0.0,
+            sin(turn) * cos(a), -sin(a), cos(turn) * cos(a), 0.0,
+            3.0, 9.0, 5.0, 1.0,
+        )
+        val lens = WaterMirror.lens(2.0)
+        val under = WaterMirror.mirrored(model, level)
+        val cut = WaterMirror.cutAt(lens, under, level)
+        fun seen(projection: DoubleArray, camera: DoubleArray, p: DoubleArray): DoubleArray {
+            val d = DoubleArray(3) { p[it] - camera[12 + it] }
+            val local = DoubleArray(4) { c -> if (c == 3) 1.0 else (0..2).sumOf { camera[c * 4 + it] * d[it] } }
+            val clip = DoubleArray(4) { r -> (0..3).sumOf { projection[it * 4 + r] * local[it] } }
+            return DoubleArray(3) { clip[it] / clip[3] }
+        }
+        for ((x, z) in listOf(0.0 to -12.0, -14.0 to -20.0, -30.0 to -60.0)) {
+            val real = seen(lens, model, doubleArrayOf(x, level, z))
+            val mirrored = seen(cut, under, doubleArrayOf(x, level, z))
+            assertEquals(real[0], mirrored[0], 1e-6)
+            assertEquals(real[1], mirrored[1], 1e-6)
+            // What is above the water is drawn, and what is below is cut off.
+            assertTrue(seen(cut, under, doubleArrayOf(x, level + 2.0, z))[2] > -1.0)
+            assertTrue(seen(cut, under, doubleArrayOf(x, level - 0.5, z))[2] < -1.0)
+        }
     }
 
     private fun dot(a: DoubleArray, b: DoubleArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]

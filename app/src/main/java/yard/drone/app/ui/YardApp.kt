@@ -111,7 +111,7 @@ internal fun sidebarWidth(screenWidth: Dp): Dp {
 }
 
 /** Grey at the bottom of the sidebar. Goes up by 0.1 on every apk. */
-internal const val APP_VERSION = "2.2"
+internal const val APP_VERSION = "2.3"
 
 /** Landscape width, in dp, of a wide phone such as an S23 Ultra. */
 internal const val WIDE_PHONE_WIDTH_DP = 800
@@ -125,6 +125,9 @@ internal val TopHudPadding = 4.dp
 internal const val MINIMAP_HALF_METERS = 36f
 
 internal val ScreenChangelog = listOf(
+    "It was always noon. Light in the settings now brings the sunset, with lit windows and street lights.",
+    "Water was a flat blue. It now mirrors the hills, the boats and the sky, and glitters toward the sun.",
+    "Houses were plain boxes. They now have bricks, tiles, rooms behind the glass, shops and balconies.",
     "Nobody showed you how to fly. Flight school has a first flight, six lessons, and jobs that your stars open.",
     "The small map showed only what was near. Tap it to see the whole map from above, and where you are.",
     "Park and Block were small. Lake, City and Coast take their place, with hills, water and roofs to land on.",
@@ -176,7 +179,7 @@ fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Uni
         var pictureWidth by remember { mutableIntStateOf(0) }
         var pictureHeight by remember { mutableIntStateOf(0) }
         fun above() = viewFromAbove(model.map, model.aircraft, max(pictureWidth, 1).toFloat(), max(pictureHeight, 1).toFloat())
-        val picture = rememberFlightScene(model.map, model.graphics, model.activity, model.mission, model.nextGoal)
+        val picture = rememberFlightScene(model.map, model.light, model.graphics, model.activity, model.mission, model.nextGoal)
         LaunchedEffect(picture) {
             while (isActive) {
                 withFrameNanos { frame ->

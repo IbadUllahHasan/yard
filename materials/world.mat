@@ -1,6 +1,7 @@
-// The one material every map is drawn with. See materials/README.md for how to rebuild it.
+// The material that everything but water is drawn with. See materials/README.md for how to rebuild it.
 //
 // custom0 is the finish of a surface: x roughness, y how far it sways, z speckle strength, w speckle size.
+// The alpha of the color says which pattern is drawn on it, as a number of sixteenths. See Finish.
 material {
     name : World,
     shadingModel : lit,
@@ -8,7 +9,9 @@ material {
     requires : [ color, custom0 ],
     parameters : [
         // xy is the way the wind pushes times its strength (z of the scene in y), z is the time in seconds.
-        { type : float4, name : wind }
+        { type : float4, name : wind },
+        // The share of the windows with light in them. Lamps are off at 0.
+        { type : float, name : lamps }
     ],
     variables : [ finish ]
 }
@@ -30,6 +33,18 @@ vertex {
 }
 
 fragment {
+    const int BRICK = 1;
+    const int TILES = 2;
+    const int SIDING = 3;
+    const int PLANKS = 4;
+    const int PANE = 5;
+    const int PAVING = 6;
+    const int PANELS = 7;
+    const int LAMP = 8;
+    const int ROCK = 9;
+    const int LEAVES = 10;
+    const int GRASS = 11;
+
     highp float hash(highp vec2 p) {
         highp vec3 q = fract(vec3(p.xyx) * 0.1031);
         q += dot(q, q.yzx + 33.33);
@@ -46,23 +61,159 @@ fragment {
             f.y);
     }
 
+    // The same in all three directions, for what is not level.
+    highp float speckle3(highp vec3 p) {
+        highp float low = floor(p.y);
+        highp float t = p.y - low;
+        return mix(speckle(p.xz + low * 37.7), speckle(p.xz + (low + 1.0) * 37.7), t * t * (3.0 - 2.0 * t));
+    }
+
+    // Pieces of the given size, every other row moved by half a piece. x is 1 in a piece and 0 in the gap,
+    // y is a number of its own for each piece, z runs from 0 to 1 up the row.
+    highp vec3 pieces(highp vec2 at, vec2 size, float gap, float shift) {
+        highp float row = floor(at.y / size.y);
+        highp vec2 p = vec2(at.x / size.x + shift * mod(row, 2.0), at.y / size.y);
+        highp vec2 f = fract(p);
+        vec2 edge = min(f, 1.0 - f) * size;
+        float inside = smoothstep(0.0, gap, min(edge.x, edge.y));
+        return vec3(inside, hash(vec2(floor(p.x), row)), f.y);
+    }
+
+    // What stands behind a window: a box of a room with a back wall, looked into along the line of sight.
+    vec3 room(highp vec2 at, vec3 into, highp vec2 cell, float dice) {
+        highp vec3 p = vec3(fract(at), 0.0);
+        vec3 d = into + vec3(equal(into, vec3(0.0))) * 1e-4;
+        vec3 t = (step(0.0, d) - p) / d;
+        float hit = min(t.x, min(t.y, t.z));
+        vec3 q = clamp(p + d * hit, 0.0, 1.0);
+        vec3 wall = mix(vec3(0.62, 0.55, 0.45), vec3(0.48, 0.55, 0.60), fract(dice * 7.3));
+        if (hit == t.y) wall = d.y > 0.0 ? vec3(0.75) : vec3(0.30, 0.22, 0.16);
+        else if (hit == t.x) wall *= 0.8;
+        else {
+            // Something dark against the back wall: a shelf, a sofa, a picture.
+            vec2 thing = vec2(fract(dice * 13.7), fract(dice * 31.1));
+            if (q.x > thing.x * 0.6 && q.x < thing.x * 0.6 + 0.35 && q.y < 0.18 + 0.4 * thing.y) wall *= 0.35;
+        }
+        // Curtains, right behind the glass, on some of the windows.
+        float drawn = fract(dice * 5.1) < 0.45 ? 0.28 * fract(dice * 17.0) + 0.08 : 0.0;
+        float side = min(p.x, 1.0 - p.x);
+        if (side < drawn) return mix(vec3(0.78, 0.74, 0.66), vec3(0.60, 0.42, 0.36), step(0.7, fract(dice * 3.3))) * (0.8 + 0.2 * sin(p.x * 90.0));
+        return wall * (1.0 - 0.55 * q.z);
+    }
+
     void material(inout MaterialInputs material) {
-        prepareMaterial(material);
         vec4 finish = variable_finish;
+        int look = int(floor(getColor().a * 255.0 / 16.0 + 0.01));
+        highp vec3 at = getUserWorldPosition();
+        // From the triangle itself, so that it is right on every face without another input.
+        vec3 out_ = normalize(getWorldGeometricNormalVector());
+        vec3 along = abs(out_.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-out_.z, 0.0, out_.x));
+        vec3 upward = abs(out_.y) > 0.98 ? vec3(0.0, 0.0, 1.0) : cross(out_, along) * (cross(out_, along).y < 0.0 ? -1.0 : 1.0);
+        highp vec2 face = vec2(dot(at, along), dot(at, upward));
+        highp vec2 cell = vec2(0.0);
+        float dice = 0.0;
+        if (look == PANE) {
+            highp vec2 rooms = vec2(face.x / 3.6, at.y / 3.4);
+            cell = floor(rooms);
+            dice = hash(cell + floor(out_.xz * 3.0 + 0.5) * 17.0 + floor(dot(at, out_) * 0.5));
+            // No two panes hang quite the same, so each mirrors its own bit of the sky.
+            material.normal = normalize(vec3((fract(dice * 11.0) - 0.5) * 0.03, (fract(dice * 23.0) - 0.5) * 0.03, 1.0));
+        }
+        float away = length(getWorldPosition() - getWorldCameraPosition());
+        if (look == LEAVES) {
+            // Tufts of leaves that each catch the light their own way.
+            float close = clamp(1.4 - away / 90.0, 0.0, 1.0);
+            highp vec3 tuft = at * 4.2;
+            material.normal = normalize(vec3((speckle3(tuft) - 0.5) * 1.5 * close, (speckle3(tuft + 19.1) - 0.5) * 1.5 * close, 1.0));
+        }
+        prepareMaterial(material);
         vec3 color = getColor().rgb;
         color = color * (color * (color * 0.305306011 + 0.682171111) + 0.012522878);
-        if (finish.z > 0.0) {
-            highp vec2 at = getUserWorldPosition().xz;
-            float away = length(getWorldPosition() - getWorldCameraPosition());
+        // How many meters of the surface one dot of the screen covers. Patterns end before they shimmer.
+        highp vec2 dot_ = fwidth(face);
+        float dots = max(dot_.x, dot_.y);
+        float rough = finish.x;
+        vec3 glow = vec3(0.0);
+
+        if (look == ROCK) {
+            // Layers that dip a little, broken up by lumps of two sizes.
+            float lump = speckle3(at * 0.35);
+            float layer = speckle(vec2(at.y * 1.3 + lump * 1.6 + at.x * 0.05, 3.0));
+            float grit = speckle3(at * 2.6) * clamp(1.2 - away / 90.0, 0.0, 1.0);
+            color *= 0.62 + 0.34 * lump + 0.26 * layer + 0.24 * grit;
+        } else if (look == LEAVES) {
+            float tuft = speckle3(at * 3.1);
+            float leaf = speckle3(at * 11.0) * clamp(1.3 - away / 35.0, 0.0, 1.0);
+            color *= 0.70 + 0.34 * tuft + 0.38 * leaf;
+        } else if (finish.z > 0.0) {
+            highp vec2 flat_ = at.xz;
             // Fine speckle would only shimmer from far off, so each size fades out in turn.
-            float fine = (speckle(at * finish.w * 16.0) - 0.5) * clamp(1.0 - away / 30.0, 0.0, 1.0);
-            float middle = (speckle(at * finish.w * 2.5) - 0.5) * clamp(1.0 - away / 140.0, 0.0, 1.0);
-            float broad = speckle(at * 0.045) - 0.5;
+            float fine = (speckle(flat_ * finish.w * 16.0) - 0.5) * clamp(1.0 - away / 30.0, 0.0, 1.0);
+            float middle = (speckle(flat_ * finish.w * 2.5) - 0.5) * clamp(1.0 - away / 140.0, 0.0, 1.0);
+            float broad = speckle(flat_ * 0.045) - 0.5;
             color *= 1.0 + finish.z * (1.1 * fine + 0.8 * middle + 0.7 * broad);
+            if (look == GRASS && away < 24.0) {
+                // Blades, for when the drone is about to land.
+                float blade = speckle(vec2(flat_.x * 31.0, flat_.y * 24.0) + fine * 3.0);
+                color *= 1.0 + (blade - 0.5) * 0.55 * (1.0 - away / 24.0);
+            }
         }
+
+        if (look == BRICK) {
+            float near = 1.0 - smoothstep(0.02, 0.06, dots);
+            vec3 brick = pieces(face, vec2(0.24, 0.085), 0.012, 0.5);
+            vec3 laid = color * (0.78 + 0.44 * brick.y);
+            color = mix(color, mix(color * 0.45 + 0.22, laid, brick.x), near);
+        } else if (look == TILES) {
+            float near = 1.0 - smoothstep(0.06, 0.2, dots);
+            vec3 tile = pieces(face, vec2(0.30, 0.34), 0.02, 0.5);
+            // Each row lies over the one below and throws a little shade on it.
+            float lap = 0.72 + 0.36 * smoothstep(0.0, 0.3, 1.0 - tile.z);
+            color = mix(color, color * (0.82 + 0.36 * tile.y) * mix(0.6, 1.0, tile.x) * lap, near);
+        } else if (look == SIDING) {
+            float near = 1.0 - smoothstep(0.03, 0.1, dots);
+            float up = fract(face.y / 0.19);
+            color *= mix(1.0, 0.62 + 0.40 * smoothstep(0.0, 0.16, up) + 0.04 * up, near);
+        } else if (look == PLANKS) {
+            float near = 1.0 - smoothstep(0.025, 0.08, dots);
+            vec3 plank = pieces(face, vec2(0.15, 40.0), 0.012, 0.0);
+            float grain = speckle(vec2(face.x * 60.0, face.y * 3.0));
+            color *= mix(1.0, mix(0.45, 1.0, plank.x) * (0.80 + 0.28 * plank.y + 0.16 * grain), near);
+        } else if (look == PAVING) {
+            float near = 1.0 - smoothstep(0.08, 0.25, dots);
+            vec3 slab = pieces(at.xz, vec2(0.62, 0.62), 0.018, 0.0);
+            color *= mix(1.0, mix(0.72, 1.0, slab.x) * (0.90 + 0.18 * slab.y), near);
+        } else if (look == PANELS) {
+            float near = 1.0 - smoothstep(0.1, 0.35, dots);
+            vec3 panel = pieces(vec2(face.x, at.y), vec2(1.8, 3.4), 0.03, 0.0);
+            float stain = speckle(vec2(face.x * 0.7, at.y * 0.12));
+            color *= mix(1.0, mix(0.74, 1.0, panel.x) * (0.94 + 0.10 * panel.y), near) * (0.92 + 0.14 * stain);
+        } else if (look == PANE) {
+            vec3 sight = -getWorldViewVector();
+            vec3 into = vec3(dot(sight, along) / 3.6, sight.y / 3.4, max(-dot(sight, out_), 0.02) / 4.5);
+            float clear_ = 1.0 - smoothstep(0.25, 0.9, dots);
+            vec3 inside = room(vec2(face.x / 3.6, at.y / 3.4), into, cell, dice);
+            inside = mix(vec3(0.34, 0.32, 0.30), inside, clear_);
+            // By day a room is far darker than the street.
+            color = mix(color, inside * vec3(0.55, 0.68, 0.72), 0.75) * 0.32;
+            float lit = step(1.0 - materialParams.lamps, fract(dice * 41.0));
+            vec3 bulb = mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.84, 0.62), fract(dice * 19.0));
+            glow = inside * bulb * lit * (0.7 + 0.8 * fract(dice * 29.0));
+            // The frame between two panes.
+            float bar = min(fract(face.x / 1.2), 1.0 - fract(face.x / 1.2)) * 1.2;
+            float frame = (1.0 - smoothstep(0.03, 0.045, bar)) * (1.0 - smoothstep(0.05, 0.2, dots));
+            color = mix(color, vec3(0.30), frame);
+            glow *= 1.0 - frame;
+            rough = mix(rough, 0.5, frame);
+        } else if (look == LAMP) {
+            glow = color * min(materialParams.lamps * 12.0, 1.0) * 5.0;
+        }
+
         material.baseColor.rgb = color;
-        material.roughness = finish.x;
+        material.roughness = rough;
         material.metallic = 0.0;
-        material.reflectance = 0.5;
+        material.reflectance = look == PANE ? 0.9 : 0.5;
+        // Alpha 0 means that this is as bright on the screen as it says.
+        material.emissive = vec4(glow, 0.0);
     }
 }

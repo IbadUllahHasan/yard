@@ -9,7 +9,7 @@ internal val LEAVES = listOf(0xFF4F8A3C, 0xFF3F7A38, 0xFF6A9A3F, 0xFF2F6B3C, 0xF
 internal val FIR = Color(0xFF2B5C42)
 internal val TRIM = Color(0xFFF7F5F0)
 internal val GLASS = Color(0xFF5C7F96)
-internal val ASPHALT = Color(0xFF595E63)
+internal val ASPHALT = Color(0xFF5D5E60)
 internal val PAVING = Color(0xFFC2BDB2)
 internal val FENCE = Color(0xFFA57C52)
 internal val STEEL = Color(0xFF4A5157)
@@ -51,7 +51,7 @@ internal abstract class Scenery(seed: Int) {
         val kind = ObstacleKind.STREET_LIGHT
         b.addSolidBox(kind, x - 0.07f, 0f, z - 0.07f, x + 0.07f, 5.6f, z + 0.07f, STEEL)
         b.addSolidBox(kind, x - 0.05f, 5.5f, z, x + 0.05f, 5.6f, z + 1.7f, STEEL)
-        b.addSolidBox(kind, x - 0.14f, 5.4f, z + 1.3f, x + 0.14f, 5.5f, z + 1.9f, Color(0xFFF4E7B0))
+        b.addSolidBox(kind, x - 0.14f, 5.4f, z + 1.3f, x + 0.14f, 5.5f, z + 1.9f, Color(0xFFF4E7B0), Finish.LAMP)
     }
 
     fun car(x: Float, z: Float, eastWest: Boolean) {
@@ -69,8 +69,8 @@ internal abstract class Scenery(seed: Int) {
                 box(a - 0.33f, 0.05f, c, a + 0.33f, 0.66f, c + 0.22f, Color(0xFF1B1D20), Finish.MATTE)
             }
         }
-        box(2.13f, 0.6f, -0.75f, 2.17f, 0.75f, 0.75f, Color(0xFFF1EFD9), Finish.PAINT)
-        box(-2.17f, 0.6f, -0.75f, -2.13f, 0.75f, 0.75f, Color(0xFF9C2A22), Finish.PAINT)
+        box(2.13f, 0.6f, -0.75f, 2.17f, 0.75f, 0.75f, Color(0xFFF1EFD9), Finish.LAMP)
+        box(-2.17f, 0.6f, -0.75f, -2.13f, 0.75f, 0.75f, Color(0xFF9C2A22), Finish.LAMP)
     }
 
     fun window(x: Float, sill: Float, wallZ: Float, way: Float) {
@@ -87,7 +87,7 @@ internal abstract class Scenery(seed: Int) {
             finish,
         )
         pane(0.72f, sill - 0.09f, sill + 1.29f, 0.02f, TRIM, Finish.MATTE)
-        pane(0.62f, sill, sill + 1.2f, 0.04f, GLASS, Finish.GLOSS)
+        pane(0.62f, sill, sill + 1.2f, 0.04f, GLASS, Finish.PANE)
     }
 
     fun sideWindow(wallX: Float, sill: Float, z: Float, way: Float) {
@@ -104,7 +104,7 @@ internal abstract class Scenery(seed: Int) {
             finish,
         )
         pane(0.72f, sill - 0.09f, sill + 1.29f, 0.02f, TRIM, Finish.MATTE)
-        pane(0.62f, sill, sill + 1.2f, 0.04f, GLASS, Finish.GLOSS)
+        pane(0.62f, sill, sill + 1.2f, 0.04f, GLASS, Finish.PANE)
     }
 
     /** Boards between posts, along x or along z. */
@@ -120,8 +120,8 @@ internal abstract class Scenery(seed: Int) {
             b.addSolidBox(kind, px - 0.07f, 0f, pz - 0.07f, px + 0.07f, 1.75f, pz + 0.07f, tint(FENCE, 0.8f), foot = 0.7f)
             if (i == panels) break
             val shade = tint(FENCE, 0.94f + 0.12f * random.nextFloat())
-            if (alongX) b.addSolidBox(kind, px, 0.08f, pz - 0.025f, px + step, 1.6f, pz + 0.025f, shade, foot = 0.75f)
-            else b.addSolidBox(kind, px - 0.025f, 0.08f, pz, px + 0.025f, 1.6f, pz + step, shade, foot = 0.75f)
+            if (alongX) b.addSolidBox(kind, px, 0.08f, pz - 0.025f, px + step, 1.6f, pz + 0.025f, shade, Finish.PLANKS, foot = 0.75f)
+            else b.addSolidBox(kind, px - 0.025f, 0.08f, pz, px + 0.025f, 1.6f, pz + step, shade, Finish.PLANKS, foot = 0.75f)
         }
     }
 

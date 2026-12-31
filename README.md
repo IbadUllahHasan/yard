@@ -30,6 +30,7 @@ You don't need a drone or a remote. Fly with the sticks on the screen, or [plug 
 - 🎓 Never flown? The flight school starts with your first takeoff, and stars open jobs like finding a lost hiker
 - 🏁 Race through gates, land on targets, or just wander
 - 🗺️ Tap the small map to see everything from above
+- 🌅 Fly by day or into the sunset, over water that mirrors the hills
 - 🍃 Choose calm air, a breeze or gusts
 - 🎥 Tilt the camera, or watch from behind the drone
 - 🔋 Watch the battery, and tap **Return home** to fly back and land

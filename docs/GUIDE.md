@@ -25,6 +25,8 @@ The phone does not charge from the remote.
 - **Small map:** tap it to see the whole map from above. Tap again to fly on. The flight waits meanwhile.
 - **Menu button:** pauses the flight.
 
+**Light** in the menu switches between day and sunset. **Graphics** is on Auto, which drops the costly effects first when your phone gets slow. High keeps all of them, and Battery is the simplest picture.
+
 You can land on flat roofs, decks and gentle slopes. Hitting anything solid, or the water, ends the flight.
 
 ## Flight school

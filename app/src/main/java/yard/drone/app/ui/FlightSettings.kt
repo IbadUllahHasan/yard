@@ -56,6 +56,7 @@ internal fun FlightSettings(model: YardViewModel) {
     Column(Modifier.fillMaxWidth()) {
         // A lesson brings its own wind.
         if (model.activity != Activity.SCHOOL) Choice("Wind", Wind.entries, model.wind, { it.label }, model::selectWind)
+        Choice("Light", Daylight.entries, model.light, { it.label }, model::selectLight)
         Choice("Stick feel", StickFeel.entries, model.stickFeel, { it.label }, model::selectStickFeel)
         Choice("On-screen sticks", StickSize.entries, model.stickSize, { it.label }, model::selectStickSize)
         Choice("View", ViewFrom.entries, model.viewFrom, { it.label }, model::selectView)
