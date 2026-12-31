@@ -41,7 +41,13 @@ internal class AutoConnect {
         notBefore = 0L
     }
 
-    /** The pilot tapped Disconnect. It holds until they connect or plug in again. */
+    /** Yard is on the screen again. That is a new start, but a no to Android's question still counts. */
+    fun shown() {
+        stopped = false
+        notBefore = 0L
+    }
+
+    /** The pilot tapped Disconnect. It holds until they connect, plug in again or come back to Yard. */
     fun stop() {
         stopped = true
     }

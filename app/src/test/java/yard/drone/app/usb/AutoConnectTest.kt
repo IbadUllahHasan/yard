@@ -43,5 +43,8 @@ class AutoConnectTest {
         auto.stop()
         auto.pressed()
         assertEquals(Step.Open(remote), auto.next(Choice.Ready(remote), false, 63_000))
+        auto.stop()
+        auto.shown()
+        assertEquals("back from another app", Step.Open(remote), auto.next(Choice.Ready(remote), false, 64_000))
     }
 }

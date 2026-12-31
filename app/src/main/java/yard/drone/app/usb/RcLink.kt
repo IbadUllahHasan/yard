@@ -109,8 +109,13 @@ class RcLink(
     /** Yard is on the screen, so it looks for the remote until it has it. */
     fun show() {
         visible = true
+        auto.shown()
+        complained = false
         main.removeCallbacks(looking)
-        if (canHost()) main.post(looking) else connect()
+        if (!canHost()) return connect()
+        // At once, and with an answer either way, because the cable may have moved while Yard was away.
+        look(asked = true)
+        main.postDelayed(looking, AutoConnect.LOOK_MS)
     }
 
     /** Lets go of the remote, so another app can have it. */
