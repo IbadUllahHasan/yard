@@ -48,6 +48,7 @@ internal abstract class Scenery(seed: Int) {
     }
 
     fun streetLight(x: Float, z: Float) {
+        b.lamps += Vec3(x, WALK_Y, z + 1.6f)
         val kind = ObstacleKind.STREET_LIGHT
         b.addSolidBox(kind, x - 0.07f, 0f, z - 0.07f, x + 0.07f, 5.6f, z + 0.07f, STEEL)
         b.addSolidBox(kind, x - 0.05f, 5.5f, z, x + 0.05f, 5.6f, z + 1.7f, STEEL)

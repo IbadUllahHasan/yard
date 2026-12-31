@@ -59,6 +59,23 @@ internal enum class Daylight(
         cloud = floatArrayOf(1f, 0.64f, 0.42f), farCloud = floatArrayOf(0.62f, 0.48f, 0.58f),
         glow = floatArrayOf(0.55f, 0.30f, 0.10f),
         lamps = 0.34f, bloom = 0.14f,
+    ),
+
+    /** The "sun" of this one is the moon. It is brighter than a real one, or nobody would find the pad. */
+    NIGHT(
+        "Night", sunFrom = 150f, sunUp = 46f,
+        sunColor = floatArrayOf(0.60f, 0.74f, 1f), sunLux = 6_500f, skyLux = 30_000f,
+        ambient = floatArrayOf(
+            0.115f, 0.14f, 0.21f,
+            0.03f, 0.04f, 0.07f,
+            0f, 0f, 0f,
+            0f, 0f, 0f,
+        ),
+        zenith = floatArrayOf(0.035f, 0.055f, 0.13f),
+        horizon = floatArrayOf(0.17f, 0.19f, 0.29f), farHorizon = floatArrayOf(0.15f, 0.16f, 0.25f),
+        cloud = floatArrayOf(0.20f, 0.23f, 0.33f), farCloud = floatArrayOf(0.13f, 0.15f, 0.23f),
+        glow = floatArrayOf(0.10f, 0.13f, 0.20f),
+        lamps = 0.42f, bloom = 0.20f,
     );
 
     /** Toward the sun, in the scene's axes: x east, y up, z south. */

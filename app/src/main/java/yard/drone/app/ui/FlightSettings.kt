@@ -57,6 +57,7 @@ internal fun FlightSettings(model: YardViewModel) {
         // A lesson brings its own wind.
         if (model.activity != Activity.SCHOOL) Choice("Wind", Wind.entries, model.wind, { it.label }, model::selectWind)
         Choice("Light", Daylight.entries, model.light, { it.label }, model::selectLight)
+        if (model.activity != Activity.SCHOOL) Choice("Weather", Weather.entries, model.weather, { it.label }, model::selectWeather)
         Choice("Stick feel", StickFeel.entries, model.stickFeel, { it.label }, model::selectStickFeel)
         Choice("On-screen sticks", StickSize.entries, model.stickSize, { it.label }, model::selectStickSize)
         Choice("View", ViewFrom.entries, model.viewFrom, { it.label }, model::selectView)

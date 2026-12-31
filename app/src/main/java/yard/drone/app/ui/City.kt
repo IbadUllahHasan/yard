@@ -5,14 +5,10 @@ import yard.drone.app.physics.ObstacleKind
 import kotlin.math.abs
 
 /*
- * Five by five blocks between straight streets. The pad is on the square in the middle. Most roofs are
- * flat, with room to land between what stands on them.
+ * The five by five blocks in the middle of the city, which are the ones with the most to see up close. The pad
+ * is on the square in the center. Most roofs are flat, with room to land between what stands on them.
  */
 
-private const val BLOCK = 80f
-private const val HALF_ROAD = 5f
-private const val WALK = 8.5f
-private const val CITY_EDGE = 200f
 private const val FLOOR = 3.4f
 
 private val FACADES = listOf(
@@ -26,9 +22,8 @@ private val AWNINGS = listOf(0xFFB3352E, 0xFF2E6E5A, 0xFF2E5E9E, 0xFFD9A441, 0xF
 
 internal val cityWorld: BuiltWorld by lazy { City().build() }
 
-private class City : Scenery(88) {
+private class City : OuterCity(88) {
     fun build(): BuiltWorld {
-        b.addLand(Color(0xFF7A9155), Color(0xFF5E8258))
         streets()
         for (i in -2..2) for (j in -2..2) {
             val x = i * BLOCK
@@ -45,29 +40,35 @@ private class City : Scenery(88) {
                 else -> twoSlabs(x, z, eastWest = i > 0)
             }
         }
-        outskirts()
+        outerCity()
         b.addPad(b.solid)
         return BuiltWorld(
             ground = b.ground,
             solid = b.solid,
+            small = b.small,
+            lamps = b.lamps,
             obstacles = b.obstacles,
-            note = "Towers, narrow alleys and a crane. Flat roofs are safe to land on.",
+            note = "A kilometer of streets, towers and a river with bridges. Flat roofs are safe to land on.",
             chartFill = Color(0xFF9A9C98),
             chartSky = Color(0xFFC5D0D8),
             marks = marks + padMarks(),
-            tourRadius = 175f,
+            terrain = CityLand,
+            water = b.water,
+            waterLevel = RIVER_LEVEL,
+            tourRadius = 210f,
             tourHeight = 118f,
             mirrorHeight = 26f,
+            hillsFrom = 780f,
         )
     }
 
     private fun streets() {
         val lines = List(6) { (it - 2.5f) * BLOCK }
-        b.addSlab(b.ground, -CITY_EDGE - WALK, -CITY_EDGE - WALK, CITY_EDGE + WALK, CITY_EDGE + WALK, LAWN_Y, Color(0xFFA3A199), Finish.ASPHALT)
+        b.addSlab(b.ground, -INNER_EDGE - WALK, -INNER_EDGE - WALK, INNER_EDGE + WALK, INNER_EDGE + WALK, LAWN_Y, Color(0xFFA3A199), Finish.ASPHALT)
         for (at in lines) {
-            b.addSlab(b.ground, -CITY_EDGE - HALF_ROAD, at - HALF_ROAD, CITY_EDGE + HALF_ROAD, at + HALF_ROAD, ROAD_Y, ASPHALT, Finish.ASPHALT)
-            mark(-CITY_EDGE, at - HALF_ROAD, CITY_EDGE, at + HALF_ROAD, ASPHALT)
-            mark(at - HALF_ROAD, -CITY_EDGE, at + HALF_ROAD, CITY_EDGE, ASPHALT)
+            b.addSlab(b.ground, -INNER_EDGE - HALF_ROAD, at - HALF_ROAD, INNER_EDGE + HALF_ROAD, at + HALF_ROAD, ROAD_Y, ASPHALT, Finish.ASPHALT)
+            mark(-INNER_EDGE, at - HALF_ROAD, INNER_EDGE, at + HALF_ROAD, ASPHALT)
+            mark(at - HALF_ROAD, -INNER_EDGE, at + HALF_ROAD, INNER_EDGE, ASPHALT)
             for ((from, to) in lines.zipWithNext()) {
                 b.addSlab(b.ground, at - HALF_ROAD, from + HALF_ROAD, at + HALF_ROAD, to - HALF_ROAD, ROAD_Y, ASPHALT, Finish.ASPHALT)
                 dashes(from + 12f, to - 12f) { a, c ->
@@ -75,15 +76,15 @@ private class City : Scenery(88) {
                     b.addSlab(b.ground, at - 0.08f, a, at + 0.08f, c, PAINT_Y, TRIM)
                 }
                 val middle = (from + to) / 2f
-                streetLight(middle - 14f, at - WALK + 0.8f)
-                if (abs(at) < 150f) {
-                    if (random.nextFloat() < 0.8f) car(middle + 9f + random.nextFloat() * 5f, at + 2.7f, eastWest = true)
-                    if (random.nextFloat() < 0.8f) car(at - 2.7f, middle - 9f - random.nextFloat() * 5f, eastWest = false)
-                    if (random.nextFloat() < 0.5f) car(middle - 18f, at - 2.7f, eastWest = true)
+                b.small { streetLight(middle - 14f, at - WALK + 0.8f) }
+                if (abs(at) < 150f) b.small {
+                    if (random.nextFloat() < 0.8f) car(middle + 9f + random.nextFloat() * 5f, at + PARKED, eastWest = true)
+                    if (random.nextFloat() < 0.8f) car(at - PARKED, middle - 9f - random.nextFloat() * 5f, eastWest = false)
+                    if (random.nextFloat() < 0.5f) car(middle - 18f, at - PARKED, eastWest = true)
                 }
             }
             for (other in lines) if (abs(at) < 130f && abs(other) < 130f) {
-                for (side in listOf(-1f, 1f)) crossing(other + side * (HALF_ROAD + 1.8f), at)
+                for (side in listOf(-1f, 1f)) b.small { crossing(other + side * (HALF_ROAD + 1.8f), at) }
             }
         }
     }
@@ -94,8 +95,10 @@ private class City : Scenery(88) {
         // Trees along the curb, where the inner blocks have people to enjoy them.
         if (abs(x) > 100f || abs(z) > 100f) return
         for (at in listOf(-22f, 0f, 22f)) {
-            tree(x + at, z - half + 1.6f, 5.4f, 1.6f)
-            tree(x + at, z + half - 1.6f, 5.4f, 1.6f)
+            b.small {
+                curbTree(x + at, z - half + 1.6f)
+                curbTree(x + at, z + half - 1.6f)
+            }
         }
     }
 
@@ -133,7 +136,7 @@ private class City : Scenery(88) {
         val shops = base == 0f && floors > 1
         if (shops) {
             b.addSolidBox(kind, x0 - 0.15f, FLOOR - 0.1f, z0 - 0.15f, x1 + 0.15f, FLOOR + 0.15f, z1 + 0.15f, ledge)
-            for (side in Side.entries) shopFronts(side, x0, z0, x1, z1)
+            b.small { for (side in Side.entries) shopFronts(side, x0, z0, x1, z1) }
         }
         if (ribbons && floors > 8) fins(x0, z0, x1, z1, base, top - 0.55f, ledge)
         for (floor in (if (shops) 1 else 0) until floors) {
@@ -150,7 +153,7 @@ private class City : Scenery(88) {
                     panes(from, to) { a, c ->
                         pane(side, a - 0.12f, c + 0.12f, y0 - 0.16f, y1 + 0.12f, out, 0.02f, TRIM, Finish.MATTE)
                         pane(side, a, c, y0, y1, out, 0.04f, glass, Finish.PANE)
-                        if (side.letter in homes && number++ % 2 == 0) balcony(side, (a + c) / 2f, base + floor * FLOOR + 0.1f, out, ledge)
+                        if (side.letter in homes && number++ % 2 == 0) b.small { balcony(side, (a + c) / 2f, base + floor * FLOOR + 0.1f, out, ledge) }
                     }
                 }
             }
@@ -384,19 +387,5 @@ private class City : Scenery(88) {
         b.addSolidBox(kind, hook, height - 18f, z - 0.03f, hook + 0.06f, height, z + 0.03f, Color(0xFF22262A))
         b.addSolidBox(kind, hook - 1.4f, height - 19.2f, z - 0.5f, hook + 1.4f, height - 18f, z + 0.5f, Color(0xFFB3352E), Finish.PAINT)
         mark(arm0, z - 0.7f, arm1, z + 0.7f, yellow)
-    }
-
-    /** Plain houses past the last street, so the city does not stop at a line. */
-    private fun outskirts() {
-        repeat(130) {
-            val x = random.nextFloat() * 560f - 280f
-            val z = random.nextFloat() * 560f - 280f
-            val w = 7f + random.nextFloat() * 8f
-            val d = 7f + random.nextFloat() * 8f
-            val h = 4f + random.nextFloat() * 9f
-            val wall = FACADES[random.nextInt(FACADES.size)]
-            if (maxOf(abs(x), abs(z)) < CITY_EDGE + 26f) return@repeat
-            building(x - w, z - d, x + w, z + d, (h / FLOOR).toInt().coerceAtLeast(1), wall, ribbons = true)
-        }
     }
 }

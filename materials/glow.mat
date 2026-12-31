@@ -1,0 +1,19 @@
+// Light that lies on a street at night, under a lamp or in front of a car. It only ever adds to what is there.
+// See materials/README.md for how to rebuild it.
+material {
+    name : Glow,
+    shadingModel : unlit,
+    blending : add,
+    depthWrite : false,
+    culling : none,
+    requires : [ color ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec3 color = getColor().rgb;
+        // Squared, so that the light falls off softly toward the rim.
+        material.baseColor = vec4(color * color, 0.0);
+    }
+}

@@ -157,6 +157,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         hazy: Boolean = true,
         zoom: Float = 1f,
         filming: Boolean = false,
+        life: List<Pose> = emptyList(),
     ) {
         val chain = swapChain ?: return
         if (!uiHelper.isReadyToRender) return
@@ -166,7 +167,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         val height = surface.height
         if (height < 1) return
         if (firstNanos == 0L) firstNanos = frameNanos
-        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom)
+        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life)
         this.pictureWidth = width
         // Starts over long before a phone's arithmetic gets coarse.
         val clock = ((frameNanos - firstNanos) / 1_000_000L % 600_000L) / 1000f
@@ -248,28 +249,29 @@ internal class FlightScene private constructor(context: Context, private val eng
 
 /** The flight picture for as long as the screen is up. Maps and the sky are worked out off the main thread. */
 @Composable
-internal fun rememberFlightScene(map: FlightMap, light: Daylight, graphics: Graphics, activity: Activity, mission: Mission, nextGoal: Int): FlightScene? {
+internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weather, graphics: Graphics, activity: Activity, mission: Mission, nextGoal: Int): FlightScene? {
     val context = LocalContext.current
     val scene = remember { FlightScene.create(context) }
     val goal by rememberUpdatedState(nextGoal)
     DisposableEffect(scene) { onDispose { scene?.destroy() } }
     var sky by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
-    LaunchedEffect(scene, light) {
+    LaunchedEffect(scene, light, weather) {
         if (scene == null) return@LaunchedEffect
+        val air = airOf(light, weather)
         val (picture, reflection) = withContext(Dispatchers.Default) {
-            val large = async { Sky.picture(ScenePainter.SKY_SIZE, light) }
-            Sky.picture(ScenePainter.REFLECTION_SIZE, light) to large.await()
+            val large = async { Sky.picture(ScenePainter.SKY_SIZE, air) }
+            Sky.picture(ScenePainter.REFLECTION_SIZE, air) to large.await()
         }.let { (small, large) -> large to small }
-        scene.painter.showSky(light, picture, reflection)
+        scene.painter.showSky(air, picture, reflection)
         sky = true
     }
     LaunchedEffect(scene, map, sky) {
         // The map waits for the first sky, so that it never shows under a black one.
         if (scene == null || !sky) return@LaunchedEffect
         val world = withContext(Dispatchers.Default) { builtWorld(map) }
-        val (parts, water) = withContext(Dispatchers.Default) { meshParts(world) to waterParts(world) }
-        scene.painter.show(parts, water, world.waterLevel, world.mirrorHeight)
+        val (parts, water, pools) = withContext(Dispatchers.Default) { Triple(meshParts(world), waterParts(world), lampParts(world)) }
+        scene.painter.show(parts, water, pools, world.waterLevel, world.mirrorHeight)
         ready = true
     }
     LaunchedEffect(scene, map, activity, mission, ready) {

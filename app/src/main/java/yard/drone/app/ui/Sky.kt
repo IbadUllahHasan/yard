@@ -10,17 +10,20 @@ import kotlin.math.sqrt
 
 /** The six inside faces of a box around the scene, as the graphics chip takes them. */
 internal object Sky {
+    /** How finely the sky is cut up for the stars. Each is about one dot of the picture. */
+    private const val STARS = 230f
+
     /**
      * The sky with its clouds. Below eye level it stays haze, because from high up that shows
      * between the hills and the horizon.
      */
-    fun picture(size: Int, light: Daylight): ByteBuffer {
+    fun picture(size: Int, light: Air): ByteBuffer {
         val toSun = AroundSun(light)
         return box(size) { x, y, z, out -> above(light, toSun, x, y, z, out) }
     }
 
     /** Which way the sun is, and which way it is along the ground. */
-    private class AroundSun(light: Daylight) {
+    private class AroundSun(light: Air) {
         val x = light.sun[0]
         val y = light.sun[1]
         val z = light.sun[2]
@@ -29,7 +32,7 @@ internal object Sky {
         val alongZ = z / flat
     }
 
-    private fun above(light: Daylight, sun: AroundSun, x: Float, y: Float, z: Float, out: FloatArray) {
+    private fun above(light: Air, sun: AroundSun, x: Float, y: Float, z: Float, out: FloatArray) {
         val flat = sqrt(x * x + z * z).coerceAtLeast(1e-4f)
         // 1 on the side of the sun, 0 across from it.
         val side = 0.5f + 0.5f * (x * sun.alongX + z * sun.alongZ) / flat
@@ -38,18 +41,29 @@ internal object Sky {
         val at = (x * sun.x + y * sun.y + z * sun.z).coerceIn(0f, 1f)
         val wide = at * at * at * at * at * at
         val narrow = if (at < 0.8f) 0f else at.pow(60f)
-        val cover = clouds(x, y, z)
+        val cover = clouds(x, y, z, light.overcast)
+        val star = if (light.stars) star(x, y, z) * (1f - cover) else 0f
         for (i in 0..2) {
             val horizon = light.farHorizon[i] + (light.horizon[i] - light.farHorizon[i]) * near
             val shine = light.glow[i] * (0.55f * wide + 0.9f * narrow)
             val air = horizon + (light.zenith[i] - horizon) * up + shine
             // Thin cloud lets the sun through, thick cloud is darker underneath.
             val cloud = light.farCloud[i] + (light.cloud[i] - light.farCloud[i]) * near - 0.10f * cover * (1f - light.sun[1]) + shine * 0.7f
-            out[i] = air + (cloud - air) * cover
+            out[i] = air + (cloud - air) * cover + star
         }
     }
 
-    private fun clouds(x: Float, y: Float, z: Float): Float {
+    /** Most spots of the sky have none. Close to the horizon they drown in the haze. */
+    private fun star(x: Float, y: Float, z: Float): Float {
+        if (y < 0.06f) return 0f
+        val a = floor(x * STARS).toInt()
+        val b = floor(y * STARS).toInt() * 7919 + floor(z * STARS).toInt()
+        val dice = hash(a, b)
+        if (dice < 0.9975f) return 0f
+        return (0.25f + 0.75f * hash(b, a)) * smooth(0.06f, 0.35f, y)
+    }
+
+    private fun clouds(x: Float, y: Float, z: Float, overcast: Float): Float {
         if (y < 0.03f) return 0f
         // A flat layer of cloud overhead, seen from below.
         val u = x / (y + 0.12f) * 1.5f + 11.3f
@@ -62,7 +76,7 @@ internal object Sky {
             weight *= 0.5f
             scale *= 2.07f
         }
-        return smooth(0.5f, 0.74f, sum) * smooth(0.03f, 0.2f, y) * 0.92f
+        return smooth(0.5f - 0.42f * overcast, 0.74f - 0.2f * overcast, sum) * smooth(0.03f, 0.2f, y) * 0.92f
     }
 
     /** The six sides are worked out at the same time, because the pilot waits for them. */

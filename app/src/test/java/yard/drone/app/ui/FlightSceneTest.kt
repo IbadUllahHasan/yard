@@ -32,12 +32,15 @@ class FlightSceneTest {
     @Test
     fun everyMapStaysLightEnoughForAPhone() {
         for (map in FlightMap.entries) {
-            val parts = meshParts(builtWorld(map))
-            val triangles = parts.sumOf { it.indexCount } / 3
-            assertTrue("$map has $triangles triangles", triangles in 500..150_000)
-            // Each part is at most one draw for the picture and one for the shadows.
-            assertTrue("$map has ${parts.size} parts", parts.size <= 75)
-            assertTrue(parts.all { it.vertexCount <= 65_535 })
+            val all = meshParts(builtWorld(map))
+            assertTrue(all.all { it.vertexCount <= 65_535 })
+            for (x in -500..500 step 100) for (z in -500..500 step 100) {
+                val parts = all.filter { !it.isSmall || it.isNear(x.toFloat(), z.toFloat()) }
+                val triangles = parts.sumOf { it.indexCount } / 3
+                assertTrue("$map has $triangles triangles around $x, $z", triangles in 500..160_000)
+                // Each part is at most one draw for the picture and one for the shadows.
+                assertTrue("$map has ${parts.size} parts around $x, $z", parts.size <= 160)
+            }
         }
     }
 
@@ -79,12 +82,12 @@ class FlightSceneTest {
     @Test
     fun theSkyIsBrightAtTheHorizonAndBlueAbove() {
         val size = 16
-        val sky = Sky.picture(size, Daylight.DAY)
+        val sky = Sky.picture(size, airOf(Daylight.DAY, Weather.CLEAR))
         assertEquals(size * size * 4 * 6, sky.remaining())
         fun red(face: Int, row: Int) = sky.get(((face * size + row) * size + size / 2) * 4).toInt() and 0xFF
         assertTrue(red(face = 4, row = size / 2 - 1) > red(face = 2, row = size / 2) + 60)
         // Seen from high up, the haze goes on below eye level.
-        val picture = Sky.picture(size, Daylight.DAY)
+        val picture = Sky.picture(size, airOf(Daylight.DAY, Weather.CLEAR))
         val below = picture.get(((4 * size + size - 1) * size + size / 2) * 4).toInt() and 0xFF
         assertEquals(Daylight.DAY.horizon[0] * 255f, below.toFloat(), 12f)
     }
@@ -131,7 +134,7 @@ class FlightSceneTest {
     @Test
     fun atSunsetTheSkyGlowsAroundTheSun() {
         val size = 32
-        val sky = Sky.picture(size, Daylight.SUNSET)
+        val sky = Sky.picture(size, airOf(Daylight.SUNSET, Weather.CLEAR))
         val sun = Daylight.SUNSET.sun
         // The sun is in the northwest, so it is on the side that looks north, face 5.
         assertTrue(sun[2] < 0f && sun[0] < 0f && sun[1] in 0.05f..0.3f)

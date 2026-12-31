@@ -1,9 +1,11 @@
 package yard.drone.app.physics
 
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** What was hit. [label] finishes "You hit ...". */
@@ -16,6 +18,7 @@ enum class ObstacleKind(val label: String) {
     STREET_LIGHT("a street light"),
     BENCH("a bench"),
     CAR("a car"),
+    BUS("a bus"),
     HEDGE("a hedge"),
     POWER_LINE("a power line"),
     PLAYGROUND("the playground"),
@@ -108,6 +111,34 @@ sealed class Obstacle {
                     slopeDistance(abs(north - (extent.minNorth + half)), height, half, rise),
                 )
             }
+        }
+    }
+
+    /** A box that stands on the ground and points somewhere, such as a car on its way. [headingDeg] is a compass direction. */
+    data class Turned(
+        override val kind: ObstacleKind,
+        val east: Double,
+        val north: Double,
+        val headingDeg: Double,
+        val halfLength: Double,
+        val halfWidth: Double,
+        val base: Double,
+        val top: Double,
+    ) : Obstacle() {
+        private val sin = sin(Math.toRadians(headingDeg))
+        private val cos = cos(Math.toRadians(headingDeg))
+        override val extent: Extent
+            get() {
+                val reach = hypot(halfLength, halfWidth)
+                return Extent(east - reach, east + reach, north - reach, north + reach, base, top)
+            }
+
+        override fun distance(east: Double, north: Double, up: Double): Double {
+            val de = east - this.east
+            val dn = north - this.north
+            val along = max(0.0, abs(de * sin + dn * cos) - halfLength)
+            val across = max(0.0, abs(de * cos - dn * sin) - halfWidth)
+            return hypot(hypot(along, across), gap(up, base, top))
         }
     }
 

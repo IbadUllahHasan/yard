@@ -1,0 +1,44 @@
+// Falling rain: thin streaks in a box that goes along with the camera. See materials/README.md for how to rebuild it.
+//
+// The position of a corner is where its drop starts, from 0 to 1 in the box. custom0 says which corner it is:
+// x the side, y the end.
+material {
+    name : Rain,
+    shadingModel : unlit,
+    blending : transparent,
+    depthWrite : false,
+    culling : none,
+    requires : [ custom0 ],
+    parameters : [
+        // How far the rain has fallen since the start, less where the camera is, in meters, within one box.
+        { type : float3, name : moved, precision : high },
+        // Which way it falls, as a direction.
+        { type : float3, name : way },
+        { type : float4, name : color }
+    ],
+    variables : [ fade ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        const highp vec3 BOX = vec3(26.0, 16.0, 26.0);
+        highp vec3 start = getPosition().xyz * BOX;
+        // The box goes along, but each drop stays where it is in the world until it leaves on one side.
+        highp vec3 off = mod(start + materialParams.moved, BOX) - 0.5 * BOX;
+        vec2 corner = getCustom0().xy;
+        vec3 side = normalize(cross(materialParams.way, off + vec3(1e-3)));
+        off += materialParams.way * corner.y * 0.55 + side * (corner.x - 0.5) * (0.010 + 0.0011 * length(off));
+        material.worldPosition.xyz = getWorldCameraPosition() + off;
+        // Right in front of the lens a drop would be a wall, and at the edge of the box it would pop.
+        float away = length(off);
+        material.fade = vec4(smoothstep(0.7, 2.0, away) * (1.0 - smoothstep(9.0, 13.0, away)));
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float a = materialParams.color.a * variable_fade.x;
+        material.baseColor = vec4(materialParams.color.rgb * a, a);
+    }
+}

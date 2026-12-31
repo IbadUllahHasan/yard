@@ -197,10 +197,22 @@ internal fun ChooseScreen(model: YardViewModel, onConnect: () -> Unit, onAskDisc
                     OptionChip(wind.label, wind == model.wind, Modifier.weight(1f)) { model.selectWind(wind) }
                 }
             }
-            SideHeading("Light")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (light in Daylight.entries) {
-                    OptionChip(light.label, light == model.light, Modifier.weight(1f)) { model.selectLight(light) }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1.1f)) {
+                    SideHeading("Light")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (light in Daylight.entries) {
+                            OptionChip(light.label, light == model.light, Modifier.weight(if (light == Daylight.SUNSET) 1.3f else 1f)) { model.selectLight(light) }
+                        }
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    SideHeading("Weather")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (weather in Weather.entries) {
+                            OptionChip(weather.label, weather == model.weather, Modifier.weight(1f)) { model.selectWeather(weather) }
+                        }
+                    }
                 }
             }
         }

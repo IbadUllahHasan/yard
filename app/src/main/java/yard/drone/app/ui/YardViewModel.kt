@@ -115,6 +115,11 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
     var notice by mutableStateOf<String?>(null)
         private set
     private var noticeUntilMs = 0L
+    private var peopleUntilMs = 0L
+
+    /** The clock that the traffic goes by. It stands still while the flight does. */
+    private var lifeSeconds = 0f
+    private var life = Life(emptyList())
     var touch by mutableStateOf(Axes.center())
         private set
     var shown by mutableStateOf(Axes.center())
@@ -273,6 +278,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         private set
     internal var light by mutableStateOf(Daylight.DAY)
         private set
+    internal var weather by mutableStateOf(Weather.CLEAR)
+        private set
 
     internal var viewFrom by mutableStateOf(ViewFrom.CAMERA)
         private set
@@ -325,7 +332,9 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         shown = choice.axes
         if (controllerOpen && choice.origin != StickOrigin.TOUCH) controller.watch(choice.axes)
         if (now >= capturedUntilMs) captured = null
+        if (screen != Screen.FLIGHT || !paused) lifeSeconds += dtSeconds.coerceIn(0f, 0.05f)
         if (screen != Screen.FLIGHT || paused) return
+        meetOthers()
         if (filming) filmSeconds += dtSeconds
         val sticks = Controls.command(choice.axes)
         val dt = dtSeconds.coerceIn(0f, 0.05f)
@@ -358,8 +367,23 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         }
         publish(dt.toDouble())
         sound.rpm = if (simulator.crash == null) simulator.state.rpm.toFloat() else 0f
+        sound.rain = weatherNow == Weather.RAIN
         sound.air = if (simulator.crash == null && !simulator.onGround) simulator.airSpeed.toFloat() else 0f
     }
+
+    /** The traffic around the drone. People on foot step aside in time, but the pilot hears about it. */
+    private fun meetOthers() {
+        val here = spot()
+        simulator.moving = if (here.y - simulator.landsAt < TRAFFIC_HEIGHT) life.solids(lifeSeconds, here.x, here.z) else emptyList()
+        if (stage != Stage.FLYING || notice != null || nowMs < peopleUntilMs) return
+        if (!life.isTooCloseToPeople(lifeSeconds, here)) return
+        peopleUntilMs = nowMs + PEOPLE_MS
+        say("Too close to people. Give them room.")
+    }
+
+    /** What moves on the map by itself, as seen from [eye]. From high above it would only be dots. */
+    internal fun lifeAround(eye: AircraftState): List<Pose> =
+        if (mapOpen) emptyList() else life.poses(lifeSeconds, Spot(eye.x, eye.y, eye.z), if (screen == Screen.FLIGHT) spot() else null, zoom)
 
     private fun spot() = Spot(simulator.state.x.toFloat(), simulator.state.z.toFloat(), simulator.state.y.toFloat())
 
@@ -852,6 +876,15 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         save("light", next)
     }
 
+    internal fun selectWeather(next: Weather) {
+        weather = next
+        save("weather", next)
+    }
+
+    /** Lessons are flown in clear air, because some of them are about finding things. */
+    internal val weatherNow: Weather
+        get() = if (activity == Activity.SCHOOL) Weather.CLEAR else weather
+
     internal fun selectView(next: ViewFrom) {
         viewFrom = next
         chase.reset(aircraft.yawDeg)
@@ -1004,6 +1037,8 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         val world = builtWorld(map)
         simulator.obstacles = world.obstacles
         simulator.ground = world.terrain
+        simulator.moving = emptyList()
+        life = Life.of(map, activity)
     }
 
     private fun park() {
@@ -1024,6 +1059,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         battery.fill(if (activity == Activity.SCHOOL) mission.charge else 1.0)
         log.clear()
         flash = 0f
+        life = Life.of(map, activity)
         val course = courseOf(map)
         race = GateRace(course.gates)
         landings = LandingRun(course.targets)
@@ -1096,6 +1132,7 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         stickSize = saved("stick_size", StickSize.MEDIUM)
         graphics = saved("graphics", Graphics.AUTO)
         light = saved("light", Daylight.DAY)
+        weather = saved("weather", Weather.CLEAR)
         physicsMode = saved("phys_mode", PhysicsMode.NORMAL)
         if (physicsMode != PhysicsMode.ATTI) mode = speedOf(physicsMode)
         loadParams()
@@ -1204,6 +1241,12 @@ class YardViewModel(app: Application) : AndroidViewModel(app) {
         private const val PAD_NORTH = 0.0
         private const val NOTICE_MS = 6000L
         private const val STALL_MS = 250L
+
+        /** How long nothing more is said about people that are too close. */
+        private const val PEOPLE_MS = 15_000L
+
+        /** Nothing that drives or sails reaches higher than this. */
+        private const val TRAFFIC_HEIGHT = 9f
         private const val PILOT = "pilot"
         private const val KNOWS_PILOT = "knows_pilot"
         private const val LONGEST = Progress.LONGEST

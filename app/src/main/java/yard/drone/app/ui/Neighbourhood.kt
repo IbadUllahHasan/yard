@@ -13,6 +13,9 @@ import kotlin.math.abs
 private const val STREET_Z = 50f
 private const val CROSS_X = 80f
 private const val ROAD_HALF = 4f
+
+/** How far from the middle of the street the parked cars stand, so that others can pass. */
+private const val PARKED = 3.05f
 private const val WALK_OUT = 6.2f
 private const val EDGE = 150f
 private const val GREEN_HALF = 20f
@@ -40,6 +43,7 @@ private class Neighbourhood : Scenery(2026) {
             ground = b.ground,
             solid = b.solid,
             obstacles = b.obstacles,
+            lamps = b.lamps,
             note = "Streets of houses around a green. Mind the power line on the north street.",
             chartFill = Color(0xFF7EAF55),
             chartSky = Color(0xFFB7D4EA),
@@ -83,8 +87,8 @@ private class Neighbourhood : Scenery(2026) {
             for (x in listOf(-125f, -100f, -57f, -24f, 24f, 57f, 100f, 125f)) streetLight(x, z)
         }
         for ((i, x) in listOf(-112f, -63f, -41f, 35f, 58f, 121f).withIndex()) {
-            car(x, if (i % 2 == 0) STREET_Z + 2.8f else STREET_Z - 2.8f, eastWest = true)
-            car(-x + 6f, if (i % 2 == 0) -STREET_Z - 2.8f else -STREET_Z + 2.8f, eastWest = true)
+            car(x, if (i % 2 == 0) STREET_Z + PARKED else STREET_Z - PARKED, eastWest = true)
+            car(-x + 6f, if (i % 2 == 0) -STREET_Z - PARKED else -STREET_Z + PARKED, eastWest = true)
         }
     }
 

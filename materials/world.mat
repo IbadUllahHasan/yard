@@ -11,7 +11,9 @@ material {
         // xy is the way the wind pushes times its strength (z of the scene in y), z is the time in seconds.
         { type : float4, name : wind },
         // The share of the windows with light in them. Lamps are off at 0.
-        { type : float, name : lamps }
+        { type : float, name : lamps },
+        // 1 when it rains.
+        { type : float, name : wet }
     ],
     variables : [ finish ]
 }
@@ -44,6 +46,7 @@ fragment {
     const int ROCK = 9;
     const int LEAVES = 10;
     const int GRASS = 11;
+    const int FLATS = 12;
 
     highp float hash(highp vec2 p) {
         highp vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -112,12 +115,28 @@ fragment {
         highp vec2 face = vec2(dot(at, along), dot(at, upward));
         highp vec2 cell = vec2(0.0);
         float dice = 0.0;
-        if (look == PANE) {
+        // How much of a dot is window: all of it on a pane, and a part of it on a wall with windows drawn on.
+        float glass = look == PANE ? 1.0 : 0.0;
+        float sill = 0.0;
+        if (look == FLATS && abs(out_.y) < 0.5) {
+            highp vec2 spot = vec2(fract(face.x / 3.6) * 3.6, fract(at.y / 3.4) * 3.4);
+            bool shop = at.y < 3.4;
+            vec2 low = shop ? vec2(0.25, 0.5) : vec2(0.85, 1.05);
+            vec2 high = shop ? vec2(3.35, 2.8) : vec2(2.75, 2.75);
+            highp vec2 soft = max(fwidth(face), vec2(0.01));
+            vec2 inside = smoothstep(low - soft, low + soft, spot) * (1.0 - smoothstep(high - soft, high + soft, spot));
+            vec2 around = smoothstep(low - 0.13 - soft, low - 0.13 + soft, spot) * (1.0 - smoothstep(high + 0.13 - soft, high + 0.13 + soft, spot));
+            // Far off, where a window is smaller than a dot, the wall takes on its share of the glass.
+            float blur = smoothstep(0.9, 2.2, max(soft.x, soft.y));
+            glass = mix(inside.x * inside.y, 0.27, blur);
+            sill = mix(max(around.x * around.y - inside.x * inside.y, 0.0), 0.0, blur);
+        }
+        if (glass > 0.0) {
             highp vec2 rooms = vec2(face.x / 3.6, at.y / 3.4);
             cell = floor(rooms);
             dice = hash(cell + floor(out_.xz * 3.0 + 0.5) * 17.0 + floor(dot(at, out_) * 0.5));
             // No two panes hang quite the same, so each mirrors its own bit of the sky.
-            material.normal = normalize(vec3((fract(dice * 11.0) - 0.5) * 0.03, (fract(dice * 23.0) - 0.5) * 0.03, 1.0));
+            material.normal = normalize(vec3((fract(dice * 11.0) - 0.5) * 0.03 * glass, (fract(dice * 23.0) - 0.5) * 0.03 * glass, 1.0));
         }
         float away = length(getWorldPosition() - getWorldCameraPosition());
         if (look == LEAVES) {
@@ -188,31 +207,50 @@ fragment {
             vec3 panel = pieces(vec2(face.x, at.y), vec2(1.8, 3.4), 0.03, 0.0);
             float stain = speckle(vec2(face.x * 0.7, at.y * 0.12));
             color *= mix(1.0, mix(0.74, 1.0, panel.x) * (0.94 + 0.10 * panel.y), near) * (0.92 + 0.14 * stain);
-        } else if (look == PANE) {
+        } else if (look == FLATS) {
+            float stain = speckle(vec2(face.x * 0.6, at.y * 0.1));
+            color *= 0.90 + 0.16 * stain;
+            color = mix(color, vec3(0.62, 0.60, 0.56), sill);
+            // A band between the shops and the flats.
+            color *= at.y > 3.0 && at.y < 3.4 && abs(out_.y) < 0.5 ? 1.18 : 1.0;
+        } else if (look == LAMP) {
+            glow = color * min(materialParams.lamps * 12.0, 1.0) * 5.0;
+        }
+        if (glass > 0.0) {
             vec3 sight = -getWorldViewVector();
             vec3 into = vec3(dot(sight, along) / 3.6, sight.y / 3.4, max(-dot(sight, out_), 0.02) / 4.5);
             float clear_ = 1.0 - smoothstep(0.25, 0.9, dots);
             vec3 inside = room(vec2(face.x / 3.6, at.y / 3.4), into, cell, dice);
             inside = mix(vec3(0.34, 0.32, 0.30), inside, clear_);
             // By day a room is far darker than the street.
-            color = mix(color, inside * vec3(0.55, 0.68, 0.72), 0.75) * 0.32;
+            vec3 tinted = look == PANE ? color : vec3(0.107, 0.212, 0.305);
+            vec3 pane = mix(tinted, inside * vec3(0.55, 0.68, 0.72), 0.75) * 0.32;
             float lit = step(1.0 - materialParams.lamps, fract(dice * 41.0));
             vec3 bulb = mix(vec3(1.0, 0.66, 0.34), vec3(1.0, 0.84, 0.62), fract(dice * 19.0));
             glow = inside * bulb * lit * (0.7 + 0.8 * fract(dice * 29.0));
             // The frame between two panes.
             float bar = min(fract(face.x / 1.2), 1.0 - fract(face.x / 1.2)) * 1.2;
             float frame = (1.0 - smoothstep(0.03, 0.045, bar)) * (1.0 - smoothstep(0.05, 0.2, dots));
-            color = mix(color, vec3(0.30), frame);
-            glow *= 1.0 - frame;
-            rough = mix(rough, 0.5, frame);
-        } else if (look == LAMP) {
-            glow = color * min(materialParams.lamps * 12.0, 1.0) * 5.0;
+            pane = mix(pane, vec3(0.30), frame);
+            glow *= (1.0 - frame) * glass;
+            color = mix(color, pane, glass);
+            rough = mix(rough, mix(0.06, 0.5, frame), glass);
+        }
+
+        // Rain darkens whatever lies open to the sky, and stands in puddles on streets and roofs.
+        float open = materialParams.wet * smoothstep(0.6, 0.95, out_.y);
+        if (open > 0.0 && look != LEAVES && look != GRASS) {
+            float puddle = smoothstep(0.50, 0.62, speckle(at.xz * 0.23) * 0.7 + speckle(at.xz * 0.9) * 0.3);
+            color *= mix(1.0, mix(0.62, 0.42, puddle), open);
+            rough = mix(rough, mix(0.34, 0.05, puddle), open);
+        } else {
+            color *= 1.0 - 0.25 * open;
         }
 
         material.baseColor.rgb = color;
         material.roughness = rough;
         material.metallic = 0.0;
-        material.reflectance = look == PANE ? 0.9 : 0.5;
+        material.reflectance = 0.5 + 0.4 * glass;
         // Alpha 0 means that this is as bright on the screen as it says.
         material.emissive = vec4(glow, 0.0);
     }

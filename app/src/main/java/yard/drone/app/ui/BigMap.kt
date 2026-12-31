@@ -37,7 +37,7 @@ import kotlin.math.tan
 private fun reachOf(map: FlightMap): Float = when (map) {
     FlightMap.NEIGHBOURHOOD -> 150f
     FlightMap.LAKESIDE -> 200f
-    FlightMap.CITY -> 205f
+    FlightMap.CITY -> 545f
     FlightMap.COAST -> 215f
 }
 

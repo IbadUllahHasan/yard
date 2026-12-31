@@ -20,7 +20,7 @@ internal data class Vec3(val x: Float, val y: Float, val z: Float)
 
 /** What is drawn on a surface up close. The numbers are the ones that materials/world.mat knows. */
 internal enum class Pattern(val number: Int) {
-    NONE(0), BRICK(1), TILES(2), SIDING(3), PLANKS(4), PANE(5), PAVING(6), PANELS(7), LAMP(8), ROCK(9), LEAVES(10), GRASS(11),
+    NONE(0), BRICK(1), TILES(2), SIDING(3), PLANKS(4), PANE(5), PAVING(6), PANELS(7), LAMP(8), ROCK(9), LEAVES(10), GRASS(11), FLATS(12),
 }
 
 /** How a surface takes the light. [sway] is how far it moves, in meters, in a wind of 10 m/s. */
@@ -45,6 +45,9 @@ internal enum class Finish(
     /** A window, with a room behind it. */
     PANE(0.06f, 0f, 0f, 0f, Pattern.PANE),
 
+    /** A wall with its windows drawn on, one every 3.6 m across and 3.4 m up. See [WorldBuilder.addFlats]. */
+    FLATS(0.88f, 0f, 0f, 0f, Pattern.FLATS),
+
     /** Shines when it gets dark. */
     LAMP(0.4f, 0f, 0f, 0f, Pattern.LAMP),
 }
@@ -66,7 +69,7 @@ internal data class WorldFace(
 internal data class BuiltWorld(
     val ground: List<WorldFace>,
     val solid: List<WorldFace>,
-    /** The same houses, trees and poles as [solid], for the simulator. The pad is not one of them. */
+    /** The same houses, trees and poles as [solid] and [small], for the simulator. The pad is not one of them. */
     val obstacles: List<Obstacle>,
     val note: String,
     val chartFill: Color,
@@ -81,6 +84,12 @@ internal data class BuiltWorld(
     val waterLevel: Float = 0f,
     /** How high above the pad the picture is taken that glass mirrors. */
     val mirrorHeight: Float = 10f,
+    /** What is too small to see from far away, such as benches and balconies. It is only drawn close by. */
+    val small: List<WorldFace> = emptyList(),
+    /** Where the street lights shine on the ground. */
+    val lamps: List<Vec3> = emptyList(),
+    /** Whatever is further from the pad than this is only a backdrop. */
+    val hillsFrom: Float = 270f,
 )
 
 internal fun unit(x: Float, y: Float, z: Float): Vec3 {
@@ -90,10 +99,17 @@ internal fun unit(x: Float, y: Float, z: Float): Vec3 {
 
 /** Collects what is drawn, and beside it what can be hit. */
 internal class WorldBuilder {
-    val ground = ArrayList<WorldFace>()
-    val solid = ArrayList<WorldFace>()
+    private val land = ArrayList<WorldFace>()
+    private val large = ArrayList<WorldFace>()
+    val small = ArrayList<WorldFace>()
+    private var isSmall = false
+
+    /** Where the ground, and whatever stands on it, goes. Inside of [small], that is the list of small things. */
+    val ground: MutableList<WorldFace> get() = if (isSmall) small else land
+    val solid: MutableList<WorldFace> get() = if (isSmall) small else large
     val water = ArrayList<WorldFace>()
     val obstacles = ArrayList<Obstacle>()
+    val lamps = ArrayList<Vec3>()
 
     fun push(
         list: MutableList<WorldFace>,
@@ -106,6 +122,25 @@ internal class WorldBuilder {
         colors: List<Color>? = null,
     ) {
         list += WorldFace(pts, unit(n.x, n.y, n.z), color, finish, shade, normals, colors)
+    }
+
+    /** What [add] puts up is only drawn close by. */
+    inline fun small(add: () -> Unit) {
+        val before = isSmall
+        isSmall = true
+        add()
+        isSmall = before
+    }
+
+    /**
+     * A house as a single box, with its windows drawn on. For the windows to end at the corners, [x0], [z0], [x1]
+     * and [z1] are moved to the next multiple of [WINDOW_STEP]. Returns the corners as they are then.
+     */
+    fun addFlats(x0: Float, z0: Float, x1: Float, z1: Float, top: Float, wall: Color): FloatArray {
+        val at = floatArrayOf(x0, z0, x1, z1)
+        for (i in at.indices) at[i] = Math.round(at[i] / WINDOW_STEP) * WINDOW_STEP
+        addSolidBox(ObstacleKind.BUILDING, at[0], 0f, at[1], at[2], top, at[3], wall, Finish.FLATS, foot = 0.75f)
+        return at
     }
 
     /** [foot] darkens the bottom edge of the sides, as the ground next to a wall would. */
@@ -436,9 +471,12 @@ internal class WorldBuilder {
         addHills(ground, hills, finish)
     }
 
-    /** The hills alone. Where [open] says so for a direction, in radians from east to north, they drop into the sea. */
-    fun addHills(ground: Color, hills: Color, finish: Finish = Finish.GRASS, open: (Float) -> Boolean = { false }) {
-        val rings = floatArrayOf(FIELD * 0.9f, 480f, 640f, 820f, 1050f, 1400f)
+    /** The hills alone, [outward] times as far away as usual. Where [open] says so for a direction, in radians from east to north, they drop into the sea. */
+    fun addHills(
+        ground: Color, hills: Color, finish: Finish = Finish.GRASS, outward: Float = 1f, inner: Float = FIELD * 0.9f,
+        open: (Float) -> Boolean = { false },
+    ) {
+        val rings = floatArrayOf(inner) + listOf(480f, 640f, 820f, 1050f, 1400f).map { it * outward }
         val rise = floatArrayOf(0f, 0f, 26f, 70f, 105f, 40f)
         val sectors = 72
         fun at(ring: Int, sector: Int): Vec3 {
@@ -557,6 +595,9 @@ internal class WorldBuilder {
 
     private companion object {
         const val FIELD = 300f
+
+        /** The windows of [Finish.FLATS] repeat this often. The material knows it too. */
+        const val WINDOW_STEP = 3.6f
     }
 }
 

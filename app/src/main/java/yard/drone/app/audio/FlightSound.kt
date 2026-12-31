@@ -21,6 +21,7 @@ class FlightSound {
 
     /** Speed through the air, in m/s. */
     @Volatile var air = 0f
+    @Volatile var rain = false
     @Volatile var loudness = Loudness.FULL
     private val waiting = ConcurrentLinkedQueue<Cue>()
 
@@ -53,6 +54,9 @@ class Synth(private val rate: Int) {
     private var volume = 0f
     private var wash = 0f
     private var rush = 0f
+    private var patter = 0f
+    private var hiss = 0f
+    private var drop = 0f
     private var wobble = 0.0
 
     /** Renders the next [out].size samples. Every change is spread over them, so nothing clicks. */
@@ -65,7 +69,8 @@ class Synth(private val rate: Int) {
             rpm += rpmStep
             air += airStep
             volume += volumeStep
-            var value = motors() + wind()
+            patter += ((if (sound.rain) 1f else 0f) - patter) / (0.4f * rate)
+            var value = motors() + wind() + rain()
             for (tone in tones) value += sample(tone)
             // Bends loud moments round instead of cutting them off.
             val level = value * volume
@@ -96,6 +101,16 @@ class Synth(private val rate: Int) {
         val share = (air / 16f).coerceIn(0f, 1.5f)
         rush += (noise.nextFloat() * 2f - 1f - rush) * (0.02f + 0.06f * share)
         return rush * share * share * 1.6f
+    }
+
+    /** A soft hiss, and now and then a drop that lands on the drone itself. */
+    private fun rain(): Float {
+        if (patter < 0.001f) return 0f
+        val dust = noise.nextFloat() * 2f - 1f
+        hiss += (dust - hiss) * 0.45f
+        if (noise.nextFloat() < 14f / rate) drop = 0.3f + 0.7f * noise.nextFloat()
+        drop *= 1f - 420f / rate
+        return patter * (0.075f * hiss + 0.16f * drop * dust)
     }
 
     private fun sample(tone: Tone): Float {
