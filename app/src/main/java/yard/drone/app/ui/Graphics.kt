@@ -38,12 +38,14 @@ internal data class Sharpness(
      * main suspect for the static on Battery in the first 3.0, so a glow too faint to see stays on.
      */
     val faintGlow: Boolean = true,
+    /** The light picture for slow phones: simple light and water, and no finishing pass. See [Plain]. */
+    val plain: Boolean = false,
 ) {
     /** For the settings and the speed test. */
     val words: String
         get() {
             val sharp = if (scale >= 1f) "full sharpness" else "${(scale * 100).toInt()}% sharpness"
-            return "$sharp, up to $fps pictures a second"
+            return (if (plain) "light picture, " else "") + "$sharp, up to $fps pictures a second"
         }
 }
 
@@ -73,15 +75,25 @@ internal class AutoSharpness(private val steps: List<Sharpness> = STEPS, start: 
     private var sinceRaiseMs = Float.POSITIVE_INFINITY
     private var settleMs = SETTLE_MS
 
+    /** The light picture is so much faster that it says nothing about the others. One failed try back is enough. */
+    private var staysPlain = false
+    private var stalls = 0
+
     val now: Sharpness get() = steps[step]
 
     /** [gapMs] is the time since the last picture. Returns true when [now] has changed. */
     fun frame(gapMs: Float): Boolean {
         // The app was away, or a map was loading. That says nothing about the phone, and neither does the moment after.
+        // But a phone that needs a second for each picture has to get out of there.
         if (gapMs > AWAY_MS) {
             settleMs = SETTLE_MS
-            return false
+            if (gapMs > PAUSE_MS) stalls = 0 else stalls++
+            if (stalls < STALLS || step == steps.lastIndex) return false
+            stalls = 0
+            down(steps.size)
+            return true
         }
+        stalls = 0
         if (settleMs > 0f) {
             settleMs -= gapMs
             return false
@@ -91,6 +103,7 @@ internal class AutoSharpness(private val steps: List<Sharpness> = STEPS, start: 
         windowMs += gapMs
         if (windowMs < WINDOW_MS) return false
         val struggling = late > frames * LATE_SHARE
+        val times = windowMs / frames * now.fps / 1_000f
         val smooth = late <= frames * CALM_SHARE
         calmMs = if (smooth) calmMs + windowMs else 0f
         sinceRaiseMs += windowMs
@@ -99,12 +112,13 @@ internal class AutoSharpness(private val steps: List<Sharpness> = STEPS, start: 
         windowMs = 0f
         if (struggling && step < steps.lastIndex) {
             if (sinceRaiseMs < RAISE_TRIAL_MS) patienceMs = (patienceMs * 2f).coerceAtMost(LAST_PATIENCE_MS)
-            step++
-            calmMs = 0f
+            down(if (times > FAR_TOO_SLOW) steps.size else if (times > TOO_SLOW) 2 else 1)
             return true
         }
         // An even 30 does not show whether there is time for 60, and a failed try is plain to see.
-        val wait = if (step > 0 && steps[step - 1].fps > now.fps) patienceMs.coerceAtLeast(FASTER_PATIENCE_MS) else patienceMs
+        val leavesPlain = step > 0 && now.plain && !steps[step - 1].plain
+        if (leavesPlain && staysPlain) return false
+        val wait = if (leavesPlain || step > 0 && steps[step - 1].fps > now.fps) patienceMs.coerceAtLeast(FASTER_PATIENCE_MS) else patienceMs
         if (calmMs >= wait && step > 0) {
             step--
             calmMs = 0f
@@ -114,8 +128,28 @@ internal class AutoSharpness(private val steps: List<Sharpness> = STEPS, start: 
         return false
     }
 
+    /** Goes down by [count], but never past the first light picture in one go. */
+    private fun down(count: Int) {
+        val light = steps.indexOfFirst { it.plain }
+        val next = (step + count).coerceAtMost(if (light > step) light else steps.lastIndex)
+        if (steps[next].plain && !now.plain && sinceRaiseMs < RAISE_TRIAL_MS) staysPlain = true
+        step = next
+        calmMs = 0f
+    }
+
     companion object {
-        /** For Auto. Down to the slowest phones, which get an even 30 with the still shadows and the mirror. */
+        /** So many pictures in a row that took a second. */
+        private const val STALLS = 3
+        private const val PAUSE_MS = 2_500f
+
+        /** How many times slower than wanted. Going down one by one would take a slow phone half a minute. */
+        private const val TOO_SLOW = 2.2f
+        private const val FAR_TOO_SLOW = 3f
+
+        /** So much less work than the others that it can stay sharp. */
+        val LIGHTEST = Sharpness(1f, liveShadows = false, Effects.NONE, detail = false, fps = 30, plain = true)
+
+        /** For Auto. Down to the slowest phones, which get an even 30 in the light picture. */
         val STEPS = listOf(
             Sharpness(1f, liveShadows = true, Effects.MANY),
             Sharpness(1f, liveShadows = true, Effects.SOME),
@@ -124,8 +158,9 @@ internal class AutoSharpness(private val steps: List<Sharpness> = STEPS, start: 
             Sharpness(0.7f, liveShadows = false, Effects.SOME, detail = false),
             Sharpness(0.85f, liveShadows = false, Effects.SOME, fps = 30),
             Sharpness(0.7f, liveShadows = false, Effects.SOME, detail = false, fps = 30),
-            Sharpness(0.7f, liveShadows = false, Effects.NONE, detail = false, fps = 30),
-            Sharpness(0.55f, liveShadows = false, Effects.NONE, detail = false, fps = 30),
+            LIGHTEST,
+            LIGHTEST.copy(scale = 0.8f),
+            LIGHTEST.copy(scale = 0.65f),
         )
 
         /** For High, which gives up frames before it gives up how things look. */
@@ -155,8 +190,9 @@ internal class AutoSharpness(private val steps: List<Sharpness> = STEPS, start: 
 /** The most lines the picture is drawn with. On a phone's screen more of them only cost time. */
 internal const val MOST_LINES = 1_080
 
-/** How large to draw for a screen of this size. The screen itself makes it fit. */
-internal fun drawnSize(width: Int, height: Int): PictureSize {
+/** How large to draw for a screen of this size. The screen itself makes it fit. The light picture shrinks this way by [scale]. */
+internal fun drawnSize(width: Int, height: Int, scale: Float = 1f): PictureSize {
+    if (scale < 1f) return drawnSize(width, height).let { PictureSize((it.width * scale).toInt().coerceAtLeast(1), (it.height * scale).toInt().coerceAtLeast(1)) }
     // Only when it is worth it, because every change of size makes the screen blink.
     if (height <= MOST_LINES * 1.1f) return PictureSize(width, height)
     return PictureSize((width.toFloat() * MOST_LINES / height).toInt().coerceAtLeast(1), MOST_LINES)

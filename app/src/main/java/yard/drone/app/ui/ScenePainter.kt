@@ -69,6 +69,10 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     private val water: Material = material(load("water.filamat"))
     private val glow: Material = material(load("glow.filamat"))
     private val rain: Material = material(load("rain.filamat"))
+    private val plain = Plain(engine) { material(load(it)) }
+
+    /** What most things are drawn with, in the full picture and in the light one. */
+    private val lands = listOf(land.defaultInstance, plain.land)
     private val grading: ColorGrading = ColorGrading.Builder()
         .toneMapper(ToneMapper.PBRNeutralToneMapper())
         .contrast(1.05f)
@@ -77,6 +81,10 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
     private var air = airOf(Daylight.DAY, Weather.CLEAR)
     private var skyTexture: Texture? = null
     private var skybox: Skybox? = null
+
+    /** The sky for the light picture, which takes the colors as they are. Only there when it is needed. */
+    private var plainSky: Pair<Skybox, Texture>? = null
+    private var skyPicture: ByteBuffer? = null
 
     /** The sky alone, for the haze, the water, and for the picture that the glass mirrors. */
     private var skyMirror: Texture? = null
@@ -104,7 +112,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
 
     /** [middle] is where a part lies that is only drawn close by. [box] is there when it throws a painted shadow. */
     private class Placed(
-        val entity: Int, val vertices: VertexBuffer, val indices: IndexBuffer, val middle: FloatArray? = null, val reach: Float = 0f,
+        val entity: Int, val vertices: VertexBuffer, val indices: IndexBuffer, val material: Material, val middle: FloatArray? = null, val reach: Float = 0f,
         val box: Pair<FloatArray, FloatArray>? = null,
     )
 
@@ -150,6 +158,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             clearColor = DoubleArray(4) { if (it < 3) linear(Daylight.DAY.horizon[it]).toDouble() else 1.0 }
         }
         water.defaultInstance.setParameter("mirror", mirror.picture, plainSampler)
+        glow.defaultInstance.setParameter("plain", 0f)
         useStill(ready = false)
         use(asked)
     }
@@ -182,7 +191,12 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         skyMirror = small
         val box = Skybox.Builder().environment(texture).showSun(true).intensity(light.skyLux).build(engine)
         skybox = box
-        scene.skybox = box
+        skyPicture = picture
+        val oldPlain = plainSky
+        plainSky = null
+        hangSky()
+        plain.showSky(light, EXPOSURE)
+        plain.haze(light, haze.enabled)
         val lit = lightFrom(small)
         skyLight = lit
         scene.indirectLight = lit
@@ -196,7 +210,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             color = FloatArray(3) { light.skyLux * EXPOSURE }
             skyColor = small
         }
-        view.fogOptions = haze
+        showHaze()
         water.defaultInstance.apply {
             setParameter("sky", small, skySampler)
             setParameter("skyGain", light.skyLux * EXPOSURE)
@@ -205,8 +219,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         }
         land.defaultInstance.setParameter("lamps", light.lamps)
         land.defaultInstance.setParameter("wet", if (light.rain) 1f else 0f)
-        // Rain is as bright as the sky it falls from.
-        rain.defaultInstance.setParameter("color", light.horizon[0], light.horizon[1], light.horizon[2], if (light.isDark) 0.30f else 0.36f)
+        colorRain()
         if (light.rain) scene.addEntity(drops().entity) else shower?.let { scene.removeEntity(it.entity) }
         if (!light.isDark) for (pool in lamps) scene.removeEntity(pool.entity)
         markGoal(goalNow)
@@ -215,6 +228,10 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         placeSun()
         view.bloomOptions = bloom()
         oldSkybox?.let(engine::destroySkybox)
+        oldPlain?.let { (box, colors) ->
+            engine.destroySkybox(box)
+            engine.destroyTexture(colors)
+        }
         oldLight?.let(engine::destroyIndirectLight)
         oldTexture?.let(engine::destroyTexture)
         oldMirror?.let(engine::destroyTexture)
@@ -244,7 +261,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         // The small things are only up close to the camera, but all of them throw shadows.
         val away = placed.filter { it.box != null && !scene.hasEntity(it.entity) }
         away.forEach(::add)
-        land.defaultInstance.setParameter("wind", 0f, 0f, 0f, 0f)
+        for (one in lands) one.setParameter("wind", 0f, 0f, 0f, 0f)
         // A picture cannot be read while it is painted.
         useStill(ready = false)
         still.paint(renderer, scene, air.sun, stillBoxes(placed.mapNotNull { it.box }))
@@ -260,17 +277,26 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         return timings.take(count).firstOrNull { it.gpuFrameDuration > 0 }?.let { it.gpuFrameDuration / 1_000_000f }
     }
 
-    private fun useStill(ready: Boolean) = land.defaultInstance.run {
+    private fun useStill(ready: Boolean) {
         val far = shadowFar(asked.effects)
-        setParameter("still", if (ready) still.picture else noShadows, dotSampler)
-        setParameter("toStill", FloatElement.MAT4, still.matrix, 0, 1)
-        setParameter("stillUse", if (ready) 1f else 0f, still.dot, far * 0.7f, far * 0.95f)
+        for (one in lands) {
+            one.setParameter("still", if (ready) still.picture else noShadows, dotSampler)
+            one.setParameter("toStill", FloatElement.MAT4, still.matrix, 0, 1)
+            one.setParameter("stillUse", if (ready) 1f else 0f, still.dot, far * 0.7f, far * 0.95f)
+        }
         stillReady = ready
     }
 
     /** Takes the picture that glass and paint mirror, from over the pad. */
     private fun lookAround() {
         val old = surroundings
+        // Nothing mirrors them in the light picture.
+        if (asked.plain) {
+            scene.indirectLight = skyLight
+            surroundings = null
+            old?.destroy()
+            return
+        }
         scene.indirectLight = skyLight
         val next = Surroundings(engine, renderer, scene, mirrorHeight, haze)
         scene.indirectLight = next.light(air)
@@ -283,7 +309,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         for (part in if (air.isDark) placed + lamps else placed) {
             val middle = part.middle ?: continue
             val away = hypot(middle[0] - eye[0].toFloat(), middle[2] - eye[2].toFloat()) - part.reach
-            val far = SMALL_METERS * zoom
+            val far = SMALL_METERS * zoom * if (asked.plain) 0.5f else 1f
             // A little further out than in, so that nothing comes and goes at the edge.
             if (scene.hasEntity(part.entity)) {
                 if (away > far * 1.1f) scene.removeEntity(part.entity)
@@ -385,11 +411,67 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         }
     }
 
+    /** Hangs up the sky that goes with the picture. */
+    private fun hangSky() {
+        if (!asked.plain) {
+            scene.skybox = skybox
+            return
+        }
+        val picture = skyPicture ?: return
+        val (box, _) = plainSky ?: run {
+            val colors = Texture.Builder()
+                .width(SKY_SIZE).height(SKY_SIZE).levels(1)
+                .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
+                .format(Texture.InternalFormat.RGBA8)
+                .build(engine)
+            upload(colors, SKY_SIZE, picture)
+            // The finishing pass would make the sky a little darker, so that the haze and the sky meet.
+            val gain = onScreen(air.horizon, air.skyLux * EXPOSURE).sum() / air.horizon.sum()
+            (Skybox.Builder().environment(colors).showSun(true).intensity(gain / EXPOSURE).build(engine) to colors).also { plainSky = it }
+        }
+        scene.skybox = box
+    }
+
+    /** Rain is as bright as the sky it falls from. */
+    private fun colorRain() = rain.defaultInstance.setParameter(
+        "color", air.horizon[0], air.horizon[1], air.horizon[2], if (air.isDark) 0.30f else 0.36f,
+    )
+
+    private fun look(material: Material) = when {
+        !asked.plain -> material.defaultInstance
+        material === land -> plain.land
+        material === water -> plain.water
+        else -> material.defaultInstance
+    }
+
+    /** Changes between the full picture and the light one. */
+    private fun dress() {
+        val looks = engine.renderableManager
+        val single = placed + goals.flatMap { listOfNotNull(it.first, it.second) } + listOfNotNull(body) + props + ghost
+        for (one in single) looks.setMaterialInstanceAt(looks.getInstance(one.entity), 0, look(one.material))
+        crowd.wear(look(land))
+        glow.defaultInstance.setParameter("plain", if (asked.plain) 1f else 0f)
+        view.isPostProcessingEnabled = !asked.plain
+        showHaze()
+        if (!hasSky) return
+        colorRain()
+        hangSky()
+        if (!asked.plain && surroundings == null && placed.isNotEmpty()) lookAround()
+    }
+
+    /** The light picture works out its own haze. */
+    private fun showHaze() {
+        view.fogOptions = if (asked.plain) View.FogOptions() else haze
+        plain.haze(air, haze.enabled)
+    }
+
     fun use(next: Sharpness) {
+        val changes = next.plain != asked.plain
         asked = next
+        if (changes) dress()
         val best = next.effects == Effects.ALL
         view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
-            enabled = next.scale < 1f
+            enabled = next.scale < 1f && !next.plain
             homogeneousScaling = true
             minScale = next.scale
             maxScale = next.scale
@@ -419,7 +501,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
 
     private fun bloom() = View.BloomOptions().apply {
         val seen = asked.effects >= Effects.SOME
-        enabled = seen || asked.faintGlow
+        enabled = (seen || asked.faintGlow) && !asked.plain
         strength = if (seen) air.bloom else FAINT_GLOW
         resolution = if (seen) 256 else 32
         levels = if (seen) 5 else 3
@@ -460,7 +542,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         view.viewport = Viewport(0, 0, width, height)
         if (haze.enabled != shot.hazy) {
             haze.enabled = shot.hazy
-            view.fogOptions = haze
+            showHaze()
         }
         camera.setProjection(Math.toDegrees(fovAt(shot.zoom)), width.toDouble() / height, NEAR, FAR, Camera.Fov.HORIZONTAL)
         val at = cameraAxes(shot.eye)
@@ -478,14 +560,16 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         val toward = Math.toRadians(shot.windTowardDeg.toDouble())
         val east = sin(toward).toFloat() * shot.windSpeed / 10f
         val south = -cos(toward).toFloat() * shot.windSpeed / 10f
-        land.defaultInstance.setParameter("wind", east, south, clock, 0f)
+        for (one in lands) one.setParameter("wind", east, south, clock, 0f)
         drift.step(seconds, east, south)
-        water.defaultInstance.setParameter("blow", drift.blow)
-        water.defaultInstance.setParameter("drift", drift.offset(0), drift.offset(1), drift.offset(2), drift.offset(3))
+        for (one in listOf(water.defaultInstance, plain.water)) {
+            one.setParameter("blow", drift.blow)
+            one.setParameter("drift", drift.offset(0), drift.offset(1), drift.offset(2), drift.offset(3))
+        }
         water.defaultInstance.setParameter("driftSmall", drift.offset(4), drift.offset(5))
         // The drone is too small for the other shadows, and its own shows how high it flies.
         val craft = shot.drone.takeIf { placed.isNotEmpty() }
-        land.defaultInstance.setParameter("craft", craft?.x ?: 0f, craft?.y ?: 0f, -(craft?.z ?: 0f), if (craft == null) 0f else 1f)
+        for (one in lands) one.setParameter("craft", craft?.x ?: 0f, craft?.y ?: 0f, -(craft?.z ?: 0f), if (craft == null) 0f else 1f)
 
         val level = waterLevel
         val mirrors = level != null && hasSky && shot.hazy && asked.effects >= Effects.SOME && shot.eye.y > level &&
@@ -535,7 +619,12 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             .usage(Texture.Usage.COLOR_ATTACHMENT or Texture.Usage.SAMPLEABLE or Texture.Usage.BLIT_SRC)
             .format(Texture.InternalFormat.RGBA8)
             .build(engine)
-        val target = RenderTarget.Builder().texture(RenderTarget.AttachmentPoint.COLOR, picture).build(engine)
+        // The light picture is painted right onto it, and has to know what is in front.
+        val depth = depthTexture(engine, size.width, size.height)
+        val target = RenderTarget.Builder()
+            .texture(RenderTarget.AttachmentPoint.COLOR, picture)
+            .texture(RenderTarget.AttachmentPoint.DEPTH, depth)
+            .build(engine)
         view.viewport = Viewport(0, 0, size.width, size.height)
         view.renderTarget = target
         view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply { enabled = false }
@@ -549,6 +638,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         )
         engine.destroyRenderTarget(target)
         engine.destroyTexture(picture)
+        engine.destroyTexture(depth)
     }
 
     fun destroy() {
@@ -559,6 +649,11 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         mirror.destroy()
         still.destroy()
         engine.destroyTexture(noShadows)
+        plain.destroy()
+        plainSky?.let { (box, colors) ->
+            engine.destroySkybox(box)
+            engine.destroyTexture(colors)
+        }
         skybox?.let(engine::destroySkybox)
         skyLight?.let(engine::destroyIndirectLight)
         skyTexture?.let(engine::destroyTexture)
@@ -631,7 +726,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
         val entity = EntityManager.get().create()
         RenderableManager.Builder(1)
             .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertices, indices)
-            .material(0, material.defaultInstance)
+            .material(0, look(material))
             .boundingBox(Box(part.center, part.half))
             .layerMask(0xFF, layer)
             .castShadows(part.castsShadow)
@@ -639,7 +734,7 @@ internal class ScenePainter(private val engine: Engine, load: (String) -> ByteBu
             .build(engine, entity)
         engine.transformManager.create(entity)
         return Placed(
-            entity, vertices, indices, part.center.takeIf { part.isSmall }, hypot(part.half[0], part.half[2]),
+            entity, vertices, indices, material, part.center.takeIf { part.isSmall }, hypot(part.half[0], part.half[2]),
             if (layer and STILL_LAYER != 0) part.center to part.half else null,
         )
     }

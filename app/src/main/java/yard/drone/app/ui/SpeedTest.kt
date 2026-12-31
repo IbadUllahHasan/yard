@@ -42,6 +42,7 @@ import kotlin.math.roundToInt
 
 /** How rich the picture is in a round of the test. */
 internal enum class SpeedLevel(val label: String, val sharpness: Sharpness) {
+    LIGHTEST("Lightest", AutoSharpness.LIGHTEST.copy(fps = 60)),
     LIGHT("Light", Sharpness(0.7f, liveShadows = false, Effects.SOME, detail = false)),
     MIDDLE("Middle", Sharpness(1f, liveShadows = true, Effects.SOME)),
     FULL("Full", Sharpness(1f, liveShadows = true, Effects.ALL)),
@@ -50,7 +51,7 @@ internal enum class SpeedLevel(val label: String, val sharpness: Sharpness) {
 /** What one round found. [slowest] is what the slowest twentieth of the pictures came to. */
 internal data class SpeedResult(val map: FlightMap, val level: SpeedLevel, val fps: Float, val slowest: Float, val chipMs: Float?)
 
-/** Flies over two maps in three kinds of picture, and counts. About a minute in all. */
+/** Flies over two maps in four kinds of picture, and counts. A bit more than a minute in all. */
 internal class SpeedRun {
     private var round by mutableIntStateOf(0)
     private var roundMs by mutableFloatStateOf(0f)
@@ -82,12 +83,15 @@ internal class SpeedRun {
         chip.clear()
         roundMs = 0f
         round++
+        // Where this was a slide show already, the richer ones would only heat the phone.
+        if (results.last().fps < TOO_SLOW_FPS) while (!done && ROUNDS[round].first == results.last().map) round++
     }
 
     companion object {
         val ROUNDS = listOf(FlightMap.CITY, FlightMap.COAST).flatMap { map -> SpeedLevel.entries.map { map to it } }
         const val SETTLE_MS = 1_500f
         const val ROUND_MS = 7_500f
+        private const val TOO_SLOW_FPS = 12f
     }
 }
 
@@ -97,8 +101,9 @@ internal fun speedAdvice(results: List<SpeedResult>): String {
         keeps(SpeedLevel.FULL) -> "This phone can fly on High."
         keeps(SpeedLevel.MIDDLE) -> "Auto suits this phone best. It will look almost like High."
         keeps(SpeedLevel.LIGHT) -> "Auto suits this phone best. It will use a lighter picture to stay smooth."
-        results.filter { it.level == SpeedLevel.LIGHT }.all { it.fps >= 27f } -> "Auto suits this phone best. It will hold an even 30 pictures a second."
-        else -> "This phone is slow for Yard. Battery is the lightest picture there is."
+        results.filter { it.level <= SpeedLevel.LIGHT }.groupBy { it.map }.values.all { rounds -> rounds.any { it.fps >= 27f } } ->
+            "Auto suits this phone best. It will hold an even 30 pictures a second."
+        else -> "This phone is slow for Yard. Auto will use the lightest picture there is."
     }
 }
 

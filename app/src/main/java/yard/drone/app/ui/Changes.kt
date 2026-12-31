@@ -66,6 +66,7 @@ internal val Releases = listOf(
                 "Smoother flying",
                 "Shadows cost far less, so slower phones have them too.",
                 "Auto finds the best picture for your phone, and remembers it.",
+                "Slow phones get a lighter picture that stays sharp.",
                 "High eases off before it stutters.",
                 "The speed test in the settings shows how fast your phone is.",
                 "Yard opens on Android 8.1 too, and says so when a phone cannot show the 3D.",

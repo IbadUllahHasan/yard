@@ -6,7 +6,11 @@ material {
     blending : add,
     depthWrite : false,
     culling : none,
-    requires : [ color ]
+    requires : [ color ],
+    parameters : [
+        // 1 in the light picture for slow phones, whose colors are ready for the screen.
+        { type : float, name : plain }
+    ]
 }
 
 fragment {
@@ -14,6 +18,6 @@ fragment {
         prepareMaterial(material);
         vec3 color = getColor().rgb;
         // Squared, so that the light falls off softly toward the rim.
-        material.baseColor = vec4(color * color, 0.0);
+        material.baseColor = vec4(color * mix(color, vec3(0.7), materialParams.plain), 0.0);
     }
 }

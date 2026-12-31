@@ -22,9 +22,11 @@ The scene is right-handed, so its z is the map's z the other way around. `camera
 
 `StillShadows` paints the shadows of everything that stands still once, seen from the sun, when the map or the light changes. `world.mat` looks them up, so they cost almost nothing in a frame, and every phone has them. Shadows that are drawn anew in each frame are only added close to the camera, for cars and people, and only when `Sharpness.liveShadows` is on. That is why `world.mat` works out the sunlight itself, in `surfaceShading`. The drone has a round shadow of its own in there too.
 
+The light picture is for phones that cannot keep up otherwise. `Plain` holds its materials: light falls on the corners of a surface and not on each dot, bumps are looked up in `Grain`, and the colors go straight to the screen, with no finishing pass. So `plain.mat` does the haze and the tones itself, and `onScreen` does the same sums for the sky. `ScenePainter.dress` changes over between the two. The graphics chip smooths the edges, except while a video is recorded.
+
 `WaterDrift` and `RainFall` add up how far the wind has carried the ripples and the rain. The materials get that sum and never a wind times a clock, because then each gust would move all of the water at once.
 
-`Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto and in High, and goes down a list of `Sharpness` steps, each less work than the one before. The last ones draw an even 30 pictures a second. It tries the way back up when the picture has been smooth for a while, and `FlightScene` keeps the step for the next start. `FlightScene` never draws more than 1080 lines, and the screen makes them fit.
+`Graphics` is Auto, Battery or High. `AutoSharpness` watches for late frames in Auto and in High, and goes down a list of `Sharpness` steps, each less work than the one before. The later ones draw an even 30 pictures a second, and the last ones are the light picture. It tries the way back up when the picture has been smooth for a while, and `FlightScene` keeps the step for the next start. `FlightScene` never draws more than 1080 lines, and the screen makes them fit.
 
 `PictureStarts` counts starts whose picture never showed up, because nothing can catch a graphics driver that takes the app down with it. After one, `FlightScene` begins with the lightest picture, and after two Yard opens without it. `CrashNote` keeps the reason of a crash for the next start, and `ClosedLastTime` offers to share it.
 

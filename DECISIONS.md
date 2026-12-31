@@ -108,6 +108,10 @@ The maps are light. What made them slow was drawing them up to six times for one
 
 A slow phone gets every second picture of the screen, always at the same distance in time. That looks smoother than more pictures that come unevenly, and it leaves time for shadows and the water's mirror.
 
+## A second, light picture for slow phones
+
+An Oppo A5s drew 10 pictures a second where a Galaxy S23 Ultra drew 60. Drawing fewer dots alone would have left it blurred and still slow. The light picture does several times less for each dot, so it can stay sharp. It has no button of its own: Auto goes there when a phone lags, tries the way back once, and then stays.
+
 ## A glow that nobody sees
 
 On Battery, 3.0 showed static on a Galaxy S23 Ultra. Only there, and in the lowest steps of Auto, was the glow off, and then Filament finishes the picture on another path that reads back from the screen while it draws ([a similar report](https://github.com/google/filament/issues/7794)). So a glow too faint to see stays on. This is the likely cause and not a proven one.

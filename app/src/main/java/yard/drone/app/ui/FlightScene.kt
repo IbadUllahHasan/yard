@@ -19,6 +19,7 @@ import com.google.android.filament.Engine
 import com.google.android.filament.Filament
 import com.google.android.filament.Renderer
 import com.google.android.filament.SwapChain
+import com.google.android.filament.SwapChainFlags
 import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
 import yard.drone.app.sim.Activity
@@ -95,6 +96,10 @@ internal class FlightScene private constructor(context: Context, private val eng
         ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).apply { flip() }
     }
     private var swapChain: SwapChain? = null
+    private var window: Surface? = null
+
+    /** Whether the graphics chip smooths the edges itself. The light picture has nothing else for that. */
+    private var smoothEdges = false
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
     private var graphics: Graphics? = null
     private var batteryTrial = BatteryTrial.FIX
@@ -135,13 +140,14 @@ internal class FlightScene private constructor(context: Context, private val eng
     init {
         uiHelper.renderCallback = object : UiHelper.RendererCallback {
             override fun onNativeWindowChanged(surface: Surface) {
-                swapChain?.let { engine.destroySwapChain(it) }
-                swapChain = engine.createSwapChain(surface, uiHelper.swapChainFlags)
+                window = surface
+                openChain()
             }
 
             override fun onDetachedFromSurface() {
                 swapChain?.let { engine.destroySwapChain(it) }
                 swapChain = null
+                window = null
                 // Leaving early is not a failure.
                 starts.worked()
                 // The surface goes away when this returns, so nothing may still be drawing on it.
@@ -157,6 +163,21 @@ internal class FlightScene private constructor(context: Context, private val eng
         // The light picture stays until it has proved to be smooth, also at the next start.
         if (gentle) memory.edit().putInt(AUTO_STEP, auto.step).putInt(HIGH_STEP, high.step).apply()
         select(Graphics.AUTO)
+    }
+
+    private fun openChain() {
+        swapChain?.let {
+            engine.destroySwapChain(it)
+            // The old one has to let go of the window first.
+            engine.flushAndWait()
+        }
+        // A picture with smooth edges cannot be copied into a video.
+        smoothEdges = now.plain && filmChain == null && SwapChain.isMSAASwapChainSupported(engine, 4)
+        swapChain = window?.let { engine.createSwapChain(it, uiHelper.swapChainFlags or if (smoothEdges) SwapChainFlags.CONFIG_MSAA_4_SAMPLES else 0L) }
+    }
+
+    private fun fitEdges() {
+        if (window != null && smoothEdges != (now.plain && filmChain == null && SwapChain.isMSAASwapChainSupported(engine, 4))) openChain()
     }
 
     fun select(next: Graphics) {
@@ -185,6 +206,7 @@ internal class FlightScene private constructor(context: Context, private val eng
             else -> auto.now
         }
         painter.use(now)
+        fitEdges()
         lastNanos = 0L
     }
 
@@ -221,7 +243,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         val gapMs = (frameNanos - lastNanos) / 1_000_000f
         if (gapMs < if (now.fps <= 30) SLOW_GAP_MS else GAP_MS) return
         if (surface.width < 1 || surface.height < 1 || bufferHeight < 1) return
-        val size = drawnSize(surface.width, surface.height)
+        val size = drawnSize(surface.width, surface.height, if (now.plain) now.scale else 1f)
         if (size != wantedSize) {
             wantedSize = size
             uiHelper.setDesiredSize(size.width, size.height)
@@ -271,6 +293,7 @@ internal class FlightScene private constructor(context: Context, private val eng
         filmChain = into?.let { engine.createSwapChain(it) }
         filmSize = size ?: filmSize
         filmedNanos = 0L
+        fitEdges()
     }
 
     private fun filmFrame(nanos: Long, width: Int, height: Int) {
@@ -293,7 +316,7 @@ internal class FlightScene private constructor(context: Context, private val eng
 
     companion object {
         // The number goes up when the steps change, because then the old ones mean something else.
-        private const val AUTO_STEP = "auto_step_1"
+        private const val AUTO_STEP = "auto_step_2"
         private const val HIGH_STEP = "high_step_1"
 
         /**

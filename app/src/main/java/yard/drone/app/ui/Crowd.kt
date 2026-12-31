@@ -16,7 +16,7 @@ import com.google.android.filament.VertexBuffer
 internal class Crowd(
     private val engine: Engine,
     private val scene: Scene,
-    private val material: MaterialInstance,
+    private var material: MaterialInstance,
     private val looks: () -> List<List<WorldFace>>,
     private val isLight: Boolean = false,
     private val buffers: (MeshPart) -> Pair<VertexBuffer, IndexBuffer>,
@@ -54,6 +54,13 @@ internal class Crowd(
             transforms.setTransform(transforms.getInstance(entity), at)
         }
         for (model in models) while (model.shown > model.used) scene.removeEntity(model.copies[--model.shown])
+    }
+
+    /** Draws all of them with another material from now on. */
+    fun wear(next: MaterialInstance) {
+        material = next
+        val looks = engine.renderableManager
+        for (model in models) for (entity in model.copies) looks.setMaterialInstanceAt(looks.getInstance(entity), 0, next)
     }
 
     private fun copyOf(model: Model): Int {

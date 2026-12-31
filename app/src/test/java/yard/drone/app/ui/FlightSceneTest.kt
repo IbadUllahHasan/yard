@@ -112,6 +112,44 @@ class FlightSceneTest {
     }
 
     @Test
+    fun aVerySlowPhoneSoonGetsTheLightestPicture() {
+        val light = AutoSharpness.STEPS.indexOfFirst { it.plain }
+        // As the Oppo A5s did: many times too slow, and even slower than a picture a second.
+        for (gap in listOf(220f, 1_100f)) {
+            val auto = AutoSharpness()
+            var ms = 0f
+            while (!auto.now.plain) {
+                auto.frame(gap)
+                ms += gap
+                assertTrue("$gap", ms < 6_000f)
+            }
+            assertEquals(light, auto.step)
+        }
+    }
+
+    @Test
+    fun afterOneFailedTryASlowPhoneKeepsTheLightPicture() {
+        val auto = AutoSharpness(start = AutoSharpness.STEPS.indexOfFirst { it.plain })
+        var tries = 0
+        var clock = 0f
+        while (clock < 900_000f) {
+            val gap = if (auto.now.plain) 33.3f else 100f
+            clock += gap
+            if (auto.frame(gap) && !auto.now.plain) tries++
+        }
+        assertEquals(1, tries)
+        assertTrue(auto.now.plain)
+    }
+
+    @Test
+    fun theSpeedTestSkipsWhatIsFarTooSlow() {
+        val run = SpeedRun()
+        while (!run.done) run.frame(if (run.level == SpeedLevel.LIGHTEST) 40f else 100f, null)
+        assertEquals(listOf(SpeedLevel.LIGHTEST, SpeedLevel.LIGHT, SpeedLevel.LIGHTEST, SpeedLevel.LIGHT), run.results.map { it.level })
+        assertEquals("This phone is slow for Yard. Auto will use the lightest picture there is.", speedAdvice(run.results))
+    }
+
+    @Test
     fun highGivesUpFramesBeforeItGivesUpItsLooks() {
         val high = AutoSharpness(AutoSharpness.HIGH_STEPS)
         repeat(3_000) { high.frame(33.4f) }
@@ -205,8 +243,8 @@ class FlightSceneTest {
             ms += gap
             run.frame(gap, 9f)
         }
-        assertTrue("$ms", ms in 45_000f..65_000f)
-        assertEquals(6, run.results.size)
+        assertTrue("$ms", ms in 60_000f..80_000f)
+        assertEquals(8, run.results.size)
         assertEquals(60f, run.results.first().fps, 1f)
         assertEquals(30f, run.results.last().slowest, 1f)
         assertEquals("Auto suits this phone best. It will look almost like High.", speedAdvice(run.results))
