@@ -99,7 +99,7 @@ private class Yard(private val files: Files) {
             },
             { picture.painter.showSky(air, Sky.picture(ScenePainter.SKY_SIZE, air), Sky.picture(ScenePainter.REFLECTION_SIZE, air)) },
             { picture.painter.show(meshParts(world), waterParts(world), lampParts(world), world.waterLevel, world.mirrorHeight) },
-            { flight = Flight(model, picture).also { it.hud.see(world) } },
+            { flight = Flight(model, picture, measures = "fps" in wishes).also { it.hud.see(world) } },
             // The first pictures take the longest, so they are drawn while nobody can see them.
             { flight.draw(window.performance.now()) },
             { flight.draw(window.performance.now() + 50) },
@@ -127,9 +127,10 @@ private class Yard(private val files: Files) {
 }
 
 /** The flight once everything is there: what the pilot does, the model that flies, the picture and the readouts. */
-private class Flight(private val model: YardViewModel, private val picture: FlightPicture) {
+private class Flight(private val model: YardViewModel, private val picture: FlightPicture, private val measures: Boolean) {
     private val welcome = Part("welcome")
     private val meter = Part("meter")
+    private val controls = Controls(model) { hands.device }
     private val hands: Hands = Hands(model, find("left"), find("right"), onMain = ::pressMain)
     val hud = Hud(model) { hands }
     private var last = 0.0
@@ -137,8 +138,10 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
     private var countedAt = 0.0
 
     fun start() {
-        Part("fly").tap(::fly)
-        welcome.mark("keys", hands.usesKeys)
+        // Nobody should have to guess on their first flight. After that, the menu has it.
+        Part("fly").tap { if (controls.seen) fly() else controls.open(then = ::fly) }
+        Part("menu-controls").tap { controls.open() }
+        meter.show(measures)
         document.addEventListener("visibilitychange", {
             if (document.asDynamic().hidden.unsafeCast<Boolean>()) {
                 hands.letGo()
@@ -152,7 +155,7 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
 
     private fun fly() {
         model.openFlight()
-        if (hands.usesKeys) return
+        if (hands.device == Device.KEYS) return
         // On a phone every bit of the screen counts. Not every browser allows this, and then it stays as it is.
         try {
             val page: dynamic = document.documentElement
@@ -163,7 +166,7 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
 
     /** What the lowest button of a gamepad does where there is something to choose. */
     private fun pressMain() {
-        if (model.screen != Screen.FLIGHT) model.openFlight() else if (model.homeMenu) model.closeHomeMenu()
+        if (controls.isOpen) controls.close() else if (model.screen != Screen.FLIGHT) model.openFlight() else if (model.homeMenu) model.closeHomeMenu()
     }
 
     private fun frame(ms: Double) {
@@ -175,7 +178,8 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
         // The trial has no settings and no big map. What would open them pauses instead.
         if (model.sidebarOpen || model.mapOpen) model.openHomeMenu()
         draw(ms)
-        welcome.show(model.screen != Screen.FLIGHT)
+        controls.frame()
+        welcome.show(model.screen != Screen.FLIGHT && !controls.isOpen)
         hud.frame()
         count(ms)
     }
@@ -192,9 +196,9 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
         )
     }
 
-    /** How smooth it is, which is what this trial is about. */
+    /** How smooth it is, for tests. */
     private fun count(ms: Double) {
-        if (ms - countedAt < 1_000) return
+        if (!measures || ms - countedAt < 1_000) return
         val fps = ((picture.drawn - counted) * 1000 / (ms - countedAt)).roundToInt()
         if (countedAt > 0) meter.say("$fps fps, picture ${picture.step} of ${picture.steps}" + if (picture.now.plain) " (light)" else "")
         counted = picture.drawn

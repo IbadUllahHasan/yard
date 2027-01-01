@@ -1,0 +1,63 @@
+name: Put the website online
+
+# The website flies with the app's own code, so a change there has to build here too.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - "app/src/main/java/**"
+      - "app/src/main/assets/**"
+      - ".github/workflows/website.yml"
+  pull_request:
+    paths:
+      - "web/**"
+      - "app/src/main/java/**"
+      - "app/src/main/assets/**"
+      - ".github/workflows/website.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the website
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build it
+        run: ./gradlew -p web site --no-daemon
+
+      - name: Keep it for the next job
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/build/site
+
+  online:
+    name: Put it online
+    needs: build
+    # Nothing goes online from a pull request.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    concurrency:
+      group: website
+    steps:
+      - name: Put it on GitHub Pages
+        id: pages
+        uses: actions/deploy-pages@v4

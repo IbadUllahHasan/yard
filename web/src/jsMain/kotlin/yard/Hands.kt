@@ -21,6 +21,9 @@ import kotlin.math.min
 /** What a key is for. To change a key, change it in [Keys.JOBS]. */
 internal enum class KeyJob { UP, DOWN, TURN_LEFT, TURN_RIGHT, FORWARD, BACK, LEFT, RIGHT, TAKE_OFF_OR_LAND, MENU }
 
+/** What the pilot flies with. */
+internal enum class Device { KEYS, TOUCH, PAD }
+
 /** One of the two sticks on the screen. It follows the finger or the mouse, and shows what the keys do. */
 internal class Stick(private val pad: HTMLElement) {
     private val knob = pad.querySelector("b") as HTMLElement
@@ -127,7 +130,7 @@ internal class Keys {
 }
 
 /** A gamepad as the browser describes it, handed to the app's own setup for gamepads. */
-internal class Pads(private val model: YardViewModel, private val onButton: () -> Unit, private val onMain: () -> Unit) {
+internal class Pads(private val model: YardViewModel, private val onUse: () -> Unit, private val onGone: () -> Unit, private val onMain: () -> Unit) {
     private var index: Int? = null
     private var held = emptySet<Int>()
 
@@ -140,7 +143,10 @@ internal class Pads(private val model: YardViewModel, private val onButton: () -
         var pad: dynamic = null
         for (i in 0 until all.length.unsafeCast<Int>()) if (pad == null && all[i] != null && all[i].mapping == "standard") pad = all[i]
         if (pad == null) {
-            if (index != null) model.onPad(null)
+            if (index != null) {
+                model.onPad(null)
+                onGone()
+            }
             index = null
             held = emptySet()
             return
@@ -149,6 +155,7 @@ internal class Pads(private val model: YardViewModel, private val onButton: () -
             index = pad.index
             held = emptySet()
             model.onPad(describe(pad.id.unsafeCast<String>()))
+            onUse()
         }
         val values = HashMap<Int, Float>()
         STICKS.forEachIndexed { i, axis -> values[axis] = pad.axes[i].unsafeCast<Float>() }
@@ -158,7 +165,7 @@ internal class Pads(private val model: YardViewModel, private val onButton: () -
         val now = BUTTONS.filterKeys { pad.buttons[it]?.pressed == true }.values.toSet()
         for (code in held - now) model.onPadKey(code, false)
         for (code in now - held) {
-            onButton()
+            onUse()
             if (model.screen != Screen.FLIGHT || model.homeMenu) {
                 if (code == KeyEvent.KEYCODE_BUTTON_A) onMain() else model.onPadKey(code, true)
             } else model.onPadKey(code, true)
@@ -196,10 +203,12 @@ internal class Hands(private val model: YardViewModel, left: HTMLElement, right:
     private val leftStick = Stick(left)
     private val rightStick = Stick(right)
     private val keys = Keys()
-    private val pads = Pads(model, onButton = { usesKeys = false }, onMain)
+    private val pads = Pads(model, onUse = { device = Device.PAD }, onGone = { device = usual }, onMain)
 
-    /** Whether the last thing touched was the keyboard, for the words on the screen. */
-    var usesKeys = !window.matchMedia("(pointer: coarse)").matches
+    private val usual = if (window.matchMedia("(pointer: coarse)").matches) Device.TOUCH else Device.KEYS
+
+    /** What was used last, for the words on the screen. */
+    var device = usual
         private set
     private val flying: Boolean get() = model.screen == Screen.FLIGHT && !model.paused
 
@@ -207,7 +216,7 @@ internal class Hands(private val model: YardViewModel, left: HTMLElement, right:
         window.addEventListener("keydown", ::onKey)
         window.addEventListener("keyup", ::onKeyUp)
         window.addEventListener("blur", { letGo() })
-        window.addEventListener("pointerdown", { if (it.asDynamic().pointerType != "mouse") usesKeys = false })
+        window.addEventListener("pointerdown", { if (it.asDynamic().pointerType != "mouse" && model.controller.pad == null) device = Device.TOUCH })
         window.addEventListener("wheel", ::onWheel, js("({passive: false})"))
     }
 
@@ -221,6 +230,7 @@ internal class Hands(private val model: YardViewModel, left: HTMLElement, right:
         event as KeyboardEvent
         val job = Keys.JOBS[event.code] ?: return
         if (event.ctrlKey || event.metaKey || event.altKey) return
+        device = Device.KEYS
         if (job == KeyJob.MENU) {
             if (!event.repeat && model.summary == null) if (model.homeMenu) model.closeHomeMenu() else model.openHomeMenu()
             return
@@ -228,7 +238,6 @@ internal class Hands(private val model: YardViewModel, left: HTMLElement, right:
         if (!flying) return
         // Or the page would scroll, and Space would press the last button once more.
         event.preventDefault()
-        usesKeys = true
         if (job != KeyJob.TAKE_OFF_OR_LAND) keys.press(job) else if (!event.repeat) upOrDown()
     }
 

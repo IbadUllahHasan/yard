@@ -224,7 +224,7 @@ internal class Hud(private val model: YardViewModel, private val hands: () -> Ha
     private fun showNote() {
         val countdown = model.returnsInSeconds
         val notice = model.notice
-        val keys = hands().usesKeys
+        val keys = hands().device == Device.KEYS
         val asks = countdown != null && model.stage != Stage.PARKED && !model.landsHere && model.stage != Stage.LANDING
         val text = when {
             model.summary != null || model.paused || model.stage == Stage.CRASHED -> null
