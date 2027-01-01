@@ -25,13 +25,16 @@ object StickFrame {
     private const val MODE_SPORT = 0x00
     private const val MODE_NORMAL = 0x10
     private const val MODE_CINE = 0x20
-    private const val RETURN_HOME = 0x80
+    private const val MODE_BITS = 0x30 shl 8
 
-    /** Fn, byte 29. The same button word the public RC reader names "fn". */
+    /** Byte 29. The public RC reader names these "fn", "photo_video" and "shutter". */
     private const val FUNCTION = 0x02
-
-    /** Camera mode switch, byte 29. The same reader names this bit "photo_video". */
     private const val CAMERA_MODE = 0x04
+    const val SHUTTER = 0x60
+    const val RETURN_HOME = 0x80
+
+    /** These rest at zero on every remote. */
+    const val NAMED_BUTTONS = FUNCTION or CAMERA_MODE or SHUTTER or RETURN_HOME
 
     /**
      * Default map from the public reader: right horizontal at 13, right vertical at 16,
@@ -70,28 +73,10 @@ object StickFrame {
     }
 
     /**
-     * Return-to-home press is bit 0x80 of byte 29. That is the landing control.
-     * The mode byte next to it is not this press.
+     * The two button bytes without the mode switch, or null when this frame is not a button reply.
+     * What each bit means is up to [yard.drone.app.usb.ButtonWatch].
      */
-    fun returningHome(frame: ByteArray): Boolean? {
-        if (buttonReplyWord(frame) == null) return null
-        return (frame[29].toInt() and RETURN_HOME) != 0
-    }
-
-    /** Fn press on byte 29. Null when this frame is not a button reply. */
-    fun functionDown(frame: ByteArray): Boolean? = buttonBit(frame, FUNCTION)
-
-    /**
-     * Camera mode switch is bit 0x04 of byte 29. That is the photo/video press.
-     * It is not Fn, not return-to-home, and not the flight-mode byte.
-     * Null when this frame is not a button reply.
-     */
-    fun cameraModeDown(frame: ByteArray): Boolean? = buttonBit(frame, CAMERA_MODE)
-
-    private fun buttonBit(frame: ByteArray, mask: Int): Boolean? {
-        if (buttonReplyWord(frame) == null) return null
-        return (frame[29].toInt() and mask) != 0
-    }
+    fun buttons(frame: ByteArray): Int? = buttonReplyWord(frame)?.and(MODE_BITS.inv())
 
     private fun buttonReplyWord(frame: ByteArray): Int? {
         if (frame.size != 58) return null

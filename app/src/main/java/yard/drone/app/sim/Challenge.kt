@@ -11,6 +11,8 @@ enum class Activity(val label: String) {
     FREE("Free flight"),
     GATES("Gate race"),
     LANDING("Precision landing"),
+    DAILY("Daily"),
+    SCHOOL("Flight school"),
 }
 
 /** A spot on the map in the picture's axes: x east, y up, z north. */

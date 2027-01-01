@@ -1,0 +1,160 @@
+// The light picture for slow phones: everything but water, with far less work for each dot of the screen.
+// See materials/README.md for how to rebuild it.
+//
+// The light falls on the corners of a surface and not on every dot of it, there is nothing shiny, and the
+// colors come out ready for the screen, because this picture has no finishing pass. The inputs are those of
+// world.mat.
+material {
+    name : Plain,
+    shadingModel : unlit,
+    blending : opaque,
+    requires : [ color, custom0, tangents ],
+    parameters : [
+        // As in world.mat.
+        { type : float4, name : wind },
+        { type : float, name : lamps },
+        { type : float, name : wet },
+        { type : sampler2d, name : still, format : float, precision : high },
+        { type : float4x4, name : toStill, precision : high },
+        { type : float4, name : stillUse, precision : high },
+        { type : float4, name : craft, precision : high },
+        // Bumps to look up instead of working them out. See Grain.
+        { type : sampler2d, name : grain },
+        // Toward the sun, its light, and the light from the sky: from everywhere, from above, south and east.
+        { type : float3, name : sun },
+        { type : float3, name : sunLight },
+        { type : float3[4], name : ambient },
+        // The color of the haze on the side of the sun and across from it, as on the screen.
+        { type : float3, name : hazeNear },
+        { type : float3, name : hazeFar },
+        // How dense, from how many meters on, and how far it goes.
+        { type : float3, name : haze }
+    ],
+    variables : [ paint, light, place, sunny ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec4 finish = getCustom0();
+        if (finish.y > 0.0) {
+            highp vec3 tip = getUserWorldFromWorldMatrix()[3].xyz + material.worldPosition.xyz;
+            highp float phase = dot(tip.xz, vec2(0.21, 0.17));
+            float bend = 0.55 + 0.45 * sin(materialParams.wind.z * 1.7 + phase);
+            material.worldPosition.xz += materialParams.wind.xy * finish.y * bend;
+        }
+        highp vec3 at = getUserWorldFromWorldMatrix()[3].xyz + material.worldPosition.xyz;
+        vec3 n = normalize(material.worldNormal);
+        vec4 color = material.color;
+        // Which pattern, and in the part behind the comma how strongly the surface is speckled.
+        float look = floor(color.a * 255.0 / 16.0 + 0.01);
+        if (look > 11.5 && abs(n.y) > 0.5) look = 0.0;
+        material.paint = vec4(color.rgb * (color.rgb * (color.rgb * 0.305306011 + 0.682171111) + 0.012522878), look + 0.02 + finish.z * 0.9);
+        vec3 sky = materialParams.ambient[0] + materialParams.ambient[1] * n.y + materialParams.ambient[2] * n.z + materialParams.ambient[3] * n.x;
+        material.light = vec4(max(sky, vec3(0.0)), dot(n, materialParams.sun));
+        vec3 along = abs(n.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.z, 0.0, n.x));
+        vec3 upward = abs(n.y) > 0.98 ? vec3(0.0, 0.0, 1.0) : cross(n, along) * (cross(n, along).y < 0.0 ? -1.0 : 1.0);
+        material.place = vec4(at, dot(at, along));
+        material.sunny = vec4((materialParams.toStill * vec4(at + n * materialParams.stillUse.y * 0.9, 1.0)).xyz, dot(at, upward));
+    }
+}
+
+fragment {
+    float hash(highp vec2 p) {
+        highp vec3 q = fract(vec3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+    }
+
+    // 1 where the sun reaches past all that stands still.
+    float sunReaches(highp vec3 p) {
+        if (any(lessThan(p.xy, vec2(0.001))) || any(greaterThan(p.xy, vec2(0.999)))) return 1.0;
+        highp vec2 spot = p.xy * vec2(textureSize(materialParams_still, 0)) - 0.5;
+        ivec2 at = ivec2(spot);
+        vec2 part = fract(spot);
+        highp vec4 four = vec4(
+            texelFetch(materialParams_still, at, 0).r, texelFetch(materialParams_still, at + ivec2(1, 0), 0).r,
+            texelFetch(materialParams_still, at + ivec2(0, 1), 0).r, texelFetch(materialParams_still, at + ivec2(1, 1), 0).r);
+        vec4 open = step(four, vec4(max(p.z + 0.0004, 1e-5)));
+        vec2 rows = mix(open.xz, open.yw, part.x);
+        return mix(rows.x, rows.y, part.y);
+    }
+
+    // What the finishing pass does to a color: Khronos' neutral tones, a little contrast, and the curve of a screen.
+    vec3 toScreen(vec3 c) {
+        float x = min(c.r, min(c.g, c.b));
+        c -= x < 0.08 ? x - 6.25 * x * x : 0.04;
+        float peak = max(c.r, max(c.g, c.b));
+        if (peak > 0.76) {
+            float top = 1.0 - 0.0576 / (peak - 0.52);
+            c = mix(vec3(top), c * (top / peak), 1.0 / (0.15 * (peak - top) + 1.0));
+        }
+        vec3 a = sqrt(max(c, 0.0));
+        vec3 b = sqrt(a);
+        c = 0.585122381 * a + 0.783140355 * b - 0.368262736 * sqrt(b);
+        return clamp(c + (c - 0.46) * 0.04, 0.0, 1.0);
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 at = variable_place.xyz;
+        int look = int(variable_paint.a);
+        float speckled = fract(variable_paint.a);
+        vec3 color = variable_paint.rgb;
+        vec3 glow = vec3(0.0);
+        highp vec3 off = getWorldPosition() - getWorldCameraPosition();
+        float away = length(off);
+
+        if (look == 12 || look == 5) {
+            // Windows: all of a pane, and a part of a wall that has them drawn on.
+            highp vec2 face = vec2(variable_place.w, at.y);
+            float glass = 1.0;
+            if (look == 12) {
+                highp vec2 spot = vec2(fract(face.x / 3.6) * 3.6, fract(face.y / 3.4) * 3.4);
+                vec4 hole = face.y < 3.4 ? vec4(0.25, 0.5, 3.35, 2.8) : vec4(0.85, 1.05, 2.75, 2.75);
+                vec2 soft = max(fwidth(face), vec2(0.01));
+                vec2 inside = clamp(min(spot - hole.xy, hole.zw - spot) / soft + 0.5, 0.0, 1.0);
+                glass = mix(inside.x * inside.y, 0.27, clamp((max(soft.x, soft.y) - 0.9) / 1.3, 0.0, 1.0));
+            }
+            if (glass > 0.0) {
+                float dice = hash(floor(vec2(face.x / 3.6, face.y / 3.4)));
+                vec3 pane = mix(vec3(0.030, 0.050, 0.070), vec3(0.075, 0.085, 0.090), dice);
+                float lit = step(1.0 - materialParams.lamps, fract(dice * 41.0));
+                glow = mix(vec3(0.42, 0.26, 0.12), vec3(0.50, 0.40, 0.27), fract(dice * 19.0)) * (lit * glass);
+                color = mix(color, pane, glass);
+            }
+        } else if (look == 8) {
+            glow = color * min(materialParams.lamps * 12.0, 1.0) * 5.0;
+        } else if (speckled > 0.05) {
+            // Two sizes, and on what stands up the height has to stir too, or it would be striped.
+            highp vec2 on = at.xz + at.y * vec2(0.7, 0.4);
+            float big = texture(materialParams_grain, on * 0.0121).r;
+            float small = texture(materialParams_grain, on * 0.143).r;
+            color *= 1.0 + (speckled - 0.02) * (0.9 * (big - 0.5) + 0.6 * (small - 0.5));
+        } else if (look > 0 && away < 60.0) {
+            // Rows of bricks, tiles or boards, for close by.
+            float row = look == 1 ? 0.17 : look == 2 ? 0.34 : look == 3 ? 0.19 : 0.62;
+            float up = fract((look == 4 || look == 6 ? variable_place.w : variable_sunny.w) / row);
+            color *= 1.0 - 0.28 * step(up, 0.12) * (1.0 - away / 60.0);
+        }
+
+        float reach = variable_light.a;
+        if (reach > 0.0) {
+            if (materialParams.stillUse.x > 0.5) {
+                reach *= sunReaches(variable_sunny.xyz);
+            }
+            if (materialParams.craft.w > 0.0) {
+                highp vec3 to = materialParams.craft.xyz - at;
+                highp float along = dot(to, materialParams.sun);
+                if (along > 0.02) reach *= mix(0.25, 1.0, smoothstep(0.08, 0.24 + along * 0.012, length(to - materialParams.sun * along)));
+            }
+        }
+        color *= (1.0 - 0.35 * materialParams.wet) * (variable_light.rgb + materialParams.sunLight * max(reach, 0.0));
+        color = toScreen(color + glow);
+        float thick = min(1.0 - exp(-materialParams.haze.x * max(away - materialParams.haze.y, 0.0)), materialParams.haze.z);
+        // Mixed as light would be, not as numbers on a screen.
+        thick *= 1.0 + 0.4 * (1.0 - thick);
+        float side = 0.5 + 0.5 * dot(off.xz, normalize(materialParams.sun.xz)) / away;
+        color = mix(color, mix(materialParams.hazeFar, materialParams.hazeNear, side * side), thick);
+        material.baseColor = vec4(color, 1.0);
+    }
+}

@@ -18,16 +18,40 @@ import kotlin.random.Random
 
 internal data class Vec3(val x: Float, val y: Float, val z: Float)
 
+/** What is drawn on a surface up close. The numbers are the ones that materials/world.mat knows. */
+internal enum class Pattern(val number: Int) {
+    NONE(0), BRICK(1), TILES(2), SIDING(3), PLANKS(4), PANE(5), PAVING(6), PANELS(7), LAMP(8), ROCK(9), LEAVES(10), GRASS(11), FLATS(12),
+}
+
 /** How a surface takes the light. [sway] is how far it moves, in meters, in a wind of 10 m/s. */
-internal enum class Finish(val roughness: Float, val sway: Float, val speckle: Float, val speckleSize: Float) {
+internal enum class Finish(
+    val roughness: Float, val sway: Float, val speckle: Float, val speckleSize: Float,
+    val pattern: Pattern = Pattern.NONE,
+) {
     MATTE(0.9f, 0f, 0f, 0f),
     GLOSS(0.12f, 0f, 0f, 0f),
     PAINT(0.4f, 0f, 0f, 0f),
-    GRASS(1f, 0f, 0.55f, 0.35f),
+    SATIN(0.33f, 0f, 0f, 0f),
+    SHELL(0.5f, 0f, 0f, 0f),
+    GRASS(1f, 0f, 0.55f, 0.35f, Pattern.GRASS),
     ASPHALT(0.95f, 0f, 0.22f, 0.6f),
-    LEAVES(1f, 0.16f, 0.3f, 0.25f),
-    ROCK(0.95f, 0f, 0.6f, 0.2f),
-    WATER(0.1f, 0f, 0f, 0f),
+    LEAVES(1f, 0.16f, 0.3f, 0.25f, Pattern.LEAVES),
+    ROCK(0.95f, 0f, 0.6f, 0.2f, Pattern.ROCK),
+    BRICK(0.9f, 0f, 0f, 0f, Pattern.BRICK),
+    TILES(0.75f, 0f, 0f, 0f, Pattern.TILES),
+    SIDING(0.7f, 0f, 0f, 0f, Pattern.SIDING),
+    PLANKS(0.85f, 0f, 0f, 0f, Pattern.PLANKS),
+    PAVING(0.9f, 0f, 0.12f, 0.6f, Pattern.PAVING),
+    PANELS(0.75f, 0f, 0f, 0f, Pattern.PANELS),
+
+    /** A window, with a room behind it. */
+    PANE(0.06f, 0f, 0f, 0f, Pattern.PANE),
+
+    /** A wall with its windows drawn on, one every 3.6 m across and 3.4 m up. See [WorldBuilder.addFlats]. */
+    FLATS(0.88f, 0f, 0f, 0f, Pattern.FLATS),
+
+    /** Shines when it gets dark. */
+    LAMP(0.4f, 0f, 0f, 0f, Pattern.LAMP),
 }
 
 /**
@@ -47,16 +71,25 @@ internal data class WorldFace(
 internal data class BuiltWorld(
     val ground: List<WorldFace>,
     val solid: List<WorldFace>,
-    /** The same houses, trees and poles as [solid], for the simulator. The pad is not one of them. */
+    /** The same houses, trees and poles as [solid] and [small], for the simulator. The pad is not one of them. */
     val obstacles: List<Obstacle>,
     val note: String,
     val chartFill: Color,
-    val chartSky: Color,
-    val marks: List<ChartMark>,
     val terrain: Terrain = FlatLand,
     /** The circle that the camera flies behind the start screens. */
     val tourRadius: Float = 80f,
     val tourHeight: Float = 30f,
+    /** Lakes and the sea, all at the height [waterLevel]. They have a material of their own. */
+    val water: List<WorldFace> = emptyList(),
+    val waterLevel: Float = 0f,
+    /** How high above the pad the picture is taken that glass mirrors. */
+    val mirrorHeight: Float = 10f,
+    /** What is too small to see from far away, such as benches and balconies. It is only drawn close by. */
+    val small: List<WorldFace> = emptyList(),
+    /** Where the street lights shine on the ground. */
+    val lamps: List<Vec3> = emptyList(),
+    /** Whatever is further from the pad than this is only a backdrop. */
+    val hillsFrom: Float = 270f,
 )
 
 internal fun unit(x: Float, y: Float, z: Float): Vec3 {
@@ -66,9 +99,17 @@ internal fun unit(x: Float, y: Float, z: Float): Vec3 {
 
 /** Collects what is drawn, and beside it what can be hit. */
 internal class WorldBuilder {
-    val ground = ArrayList<WorldFace>()
-    val solid = ArrayList<WorldFace>()
+    private val land = ArrayList<WorldFace>()
+    private val large = ArrayList<WorldFace>()
+    val small = ArrayList<WorldFace>()
+    private var isSmall = false
+
+    /** Where the ground, and whatever stands on it, goes. Inside of [small], that is the list of small things. */
+    val ground: MutableList<WorldFace> get() = if (isSmall) small else land
+    val solid: MutableList<WorldFace> get() = if (isSmall) small else large
+    val water = ArrayList<WorldFace>()
     val obstacles = ArrayList<Obstacle>()
+    val lamps = ArrayList<Vec3>()
 
     fun push(
         list: MutableList<WorldFace>,
@@ -81,6 +122,25 @@ internal class WorldBuilder {
         colors: List<Color>? = null,
     ) {
         list += WorldFace(pts, unit(n.x, n.y, n.z), color, finish, shade, normals, colors)
+    }
+
+    /** What [add] puts up is only drawn close by. */
+    inline fun small(add: () -> Unit) {
+        val before = isSmall
+        isSmall = true
+        add()
+        isSmall = before
+    }
+
+    /**
+     * A house as a single box, with its windows drawn on. For the windows to end at the corners, [x0], [z0], [x1]
+     * and [z1] are moved to the next multiple of [WINDOW_STEP]. Returns the corners as they are then.
+     */
+    fun addFlats(x0: Float, z0: Float, x1: Float, z1: Float, top: Float, wall: Color): FloatArray {
+        val at = floatArrayOf(x0, z0, x1, z1)
+        for (i in at.indices) at[i] = Math.round(at[i] / WINDOW_STEP) * WINDOW_STEP
+        addSolidBox(ObstacleKind.BUILDING, at[0], 0f, at[1], at[2], top, at[3], wall, Finish.FLATS, foot = 0.75f)
+        return at
     }
 
     /** [foot] darkens the bottom edge of the sides, as the ground next to a wall would. */
@@ -131,18 +191,24 @@ internal class WorldBuilder {
         obstacles += Obstacle.Block(kind, extentOf(x0, y0, z0, x1, y1, z1))
     }
 
+    /** Something to hit where the drawing is finer than a box, such as a balcony. */
+    fun addBlock(kind: ObstacleKind, x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float) {
+        obstacles += Obstacle.Block(kind, extentOf(x0, y0, z0, x1, y1, z1))
+    }
+
     /**
-     * A leafy clump. Its corners are pushed in at random by up to a fifth, so no two look alike and
+     * A leafy clump, or a boulder. Its corners are pushed in at random, so no two look alike and
      * none reach past the ball that can be hit.
      */
     fun addClump(
         kind: ObstacleKind, cx: Float, cy: Float, cz: Float, r: Float, color: Color, random: Random,
         finish: Finish = Finish.LEAVES,
     ) {
-        val lats = 5
-        val lons = 8
+        val lats = 6
+        val lons = 9
         val turn = random.nextFloat() * PI.toFloat()
-        val reach = Array(lats + 1) { FloatArray(lons) { 0.8f + 0.2f * random.nextFloat() } }
+        val rough = finish == Finish.ROCK
+        val reach = Array(lats + 1) { FloatArray(lons) { if (rough) 0.66f + 0.34f * random.nextFloat() else 0.8f + 0.2f * random.nextFloat() } }
         fun reachAt(lat: Int, lon: Int) = if (lat == 0 || lat == lats) reach[lat][0] else reach[lat][lon % lons]
         fun way(lat: Int, lon: Int): Vec3 {
             val phi = PI.toFloat() * lat / lats
@@ -173,15 +239,15 @@ internal class WorldBuilder {
                     finish,
                     // Leaves let less light through further down.
                     shade = ways.map { 0.78f + 0.22f * it.y },
-                    // Halfway between a ball and flat facets.
-                    normals = ways.map { unit(it.x + middle.x, it.y + middle.y, it.z + middle.z) },
+                    // Leaves are halfway between a ball and flat facets. Rock has edges.
+                    normals = if (rough) null else ways.map { unit(it.x + middle.x, it.y + middle.y, it.z + middle.z) },
                 )
             }
         }
         obstacles += Obstacle.Ball(kind, cx.toDouble(), cz.toDouble(), cy.toDouble(), r.toDouble())
     }
 
-    fun addRoof(list: MutableList<WorldFace>, pts: List<Vec3>, color: Color) {
+    fun addRoof(list: MutableList<WorldFace>, pts: List<Vec3>, color: Color, finish: Finish = Finish.TILES) {
         val ax = pts[1].x - pts[0].x
         val ay = pts[1].y - pts[0].y
         val az = pts[1].z - pts[0].z
@@ -196,7 +262,7 @@ internal class WorldBuilder {
             ny = -ny
             nz = -nz
         }
-        push(list, pts, Vec3(nx, ny, nz), color)
+        push(list, pts, Vec3(nx, ny, nz), color, finish)
         push(list, pts, Vec3(-nx, -ny, -nz), color)
     }
 
@@ -211,6 +277,7 @@ internal class WorldBuilder {
         roof: Color, wall: Color,
         overhang: Float,
         ridgeNorth: Boolean,
+        wallFinish: Finish = Finish.MATTE,
     ) {
         // Drawn along the ridge (a) and across it (c), then turned.
         val a0 = if (ridgeNorth) z0 else x0
@@ -232,6 +299,7 @@ internal class WorldBuilder {
                 ),
                 if (ridgeNorth) Vec3(0f, 0f, way) else Vec3(way, 0f, 0f),
                 wall,
+                wallFinish,
             )
         }
         obstacles += Obstacle.Gable(kind, extentOf(x0, eaves, z0, x1, ridge, z1), ridgeNorth)
@@ -374,15 +442,41 @@ internal class WorldBuilder {
         }
     }
 
+    /**
+     * Water over [field], in squares of [cell] meters, paler where it is shallow. Squares that lie on dry land are
+     * left out.
+     */
+    fun addWater(field: HeightField, x0: Float, z0: Float, x1: Float, z1: Float, cell: Float, shallow: Color, deep: Color, drop: Float) {
+        val level = field.water!!.toFloat()
+        fun depth(x: Float, z: Float) = level - field.height(x.toDouble(), z.toDouble()).toFloat()
+        val columns = ((x1 - x0) / cell).toInt()
+        val rows = ((z1 - z0) / cell).toInt()
+        for (r in 0 until rows) for (c in 0 until columns) {
+            val west = x0 + c * cell
+            val south = z0 + r * cell
+            val corners = listOf(west to south, west + cell to south, west + cell to south + cell, west to south + cell)
+            val depths = corners.map { (x, z) -> depth(x, z) }
+            // The land can dip between the corners, so a square right at the shore stays.
+            if (depths.all { it < -3f }) continue
+            push(
+                water, corners.map { (x, z) -> Vec3(x, level, z) }, Vec3(0f, 1f, 0f), deep,
+                colors = depths.map { blend(shallow, deep, smooth(0f, drop, it)) },
+            )
+        }
+    }
+
     /** Level ground out to [FIELD] meters each way, then hills. The hills are scenery and cannot be hit. */
     fun addLand(ground: Color, hills: Color, finish: Finish = Finish.GRASS) {
         addSlab(this.ground, -FIELD, -FIELD, FIELD, FIELD, 0f, ground, finish)
         addHills(ground, hills, finish)
     }
 
-    /** The hills alone. Where [open] says so for a direction, in radians from east to north, they drop into the sea. */
-    fun addHills(ground: Color, hills: Color, finish: Finish = Finish.GRASS, open: (Float) -> Boolean = { false }) {
-        val rings = floatArrayOf(FIELD * 0.9f, 480f, 640f, 820f, 1050f, 1400f)
+    /** The hills alone, [outward] times as far away as usual. Where [open] says so for a direction, in radians from east to north, they drop into the sea. */
+    fun addHills(
+        ground: Color, hills: Color, finish: Finish = Finish.GRASS, outward: Float = 1f, inner: Float = FIELD * 0.9f,
+        open: (Float) -> Boolean = { false },
+    ) {
+        val rings = floatArrayOf(inner) + listOf(480f, 640f, 820f, 1050f, 1400f).map { it * outward }
         val rise = floatArrayOf(0f, 0f, 26f, 70f, 105f, 40f)
         val sectors = 72
         fun at(ring: Int, sector: Int): Vec3 {
@@ -501,6 +595,9 @@ internal class WorldBuilder {
 
     private companion object {
         const val FIELD = 300f
+
+        /** The windows of [Finish.FLATS] repeat this often. The material knows it too. */
+        const val WINDOW_STEP = 3.6f
     }
 }
 

@@ -1,34 +1,24 @@
 package yard.drone.app.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +26,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,6 +38,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -55,9 +48,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,9 +59,11 @@ import yard.drone.app.audio.playFlight
 import yard.drone.app.input.Pace
 import yard.drone.app.physics.ObstacleKind
 import yard.drone.app.physics.Wind
+import yard.drone.app.sim.Activity
 import yard.drone.app.sim.AircraftState
 import yard.drone.app.sim.SpeedMode
 import yard.drone.app.sim.Spot
+import yard.drone.app.sim.Trouble
 import yard.drone.app.usb.LinkPhase
 import kotlin.math.PI
 import kotlin.math.abs
@@ -94,11 +88,11 @@ internal val NotConnectedRed = Color(0xFFE10600)
 
 /**
  * Pixels the settings panel starts to the right of where it rests.
- * A positive value is off the right edge. The flight picture is not dimmed.
+ * A positive value is off the right edge.
  */
 internal fun sidebarEnterOffsetPx(panelWidthPx: Int): Int = panelWidthPx.coerceAtLeast(0)
 
-/** The panel stays at most this wide so the flight picture has room beside it. */
+/** The panel slides over the picture. At most this wide, it leaves most of it in sight. */
 internal val SidebarMaxWidth = 320.dp
 
 internal const val SIDEBAR_WIDTH_FRACTION = 0.86f
@@ -109,54 +103,20 @@ internal fun sidebarWidth(screenWidth: Dp): Dp {
     return if (fraction < SidebarMaxWidth) fraction else SidebarMaxWidth
 }
 
-/** Grey at the bottom of the sidebar. Goes up by 0.1 on every apk. */
-internal const val APP_VERSION = "2.0"
+/** In a corner of the first screen, and in the settings. A tap on it opens [Releases]. */
+internal const val APP_VERSION = "3.0"
 
 /** Landscape width, in dp, of a wide phone such as an S23 Ultra. */
 internal const val WIDE_PHONE_WIDTH_DP = 800
 
 private const val NEAR_PAD_METERS = 3f
 
+/** m/s, so that trees and water move in the speed test. */
+private const val TEST_WIND = 4f
+private const val GLASS_ROOM = 14f
+
 /** The top readout sits in the space the status bar used to take. */
 internal val TopHudPadding = 4.dp
-
-/** Half the minimap's world window. Farther than this, a mark sits on the edge. */
-internal const val MINIMAP_HALF_METERS = 36f
-
-internal val ScreenChangelog = listOf(
-    "Park and Block were small. Lake, City and Coast take their place, with hills, water and roofs to land on.",
-    "There was nothing to aim for. Gate races and precision landings now keep your best result on each map.",
-    "Flying was silent. The motors and the wind now sound, and a low battery beeps. Sound has a setting.",
-    "A hit froze the picture. The drone now drops to the ground before the summary comes up.",
-    "The view was always from the drone. View in the settings can now put it behind the drone.",
-    "The app opened in mid-air. It now has a welcome screen, a map choice and a Start button.",
-    "Flights began above the pad. They now begin on it: tap Take off, or push the left stick up.",
-    "Landing did nothing. The motors now stop, and a summary shows the flight's time, distance and more.",
-    "The battery never ran down. It now lasts up to 31 minutes, warns when low and brings the drone home.",
-    "Only the remote could tilt the camera. The slider on the right edge now does it too.",
-    "The drone flew on behind the settings. Opening them now pauses the flight.",
-    "The maps were flat drawings. They are now in 3D, with sunlight, shadows, haze and clouds.",
-    "The yard was small. A neighbourhood with streets, houses, gardens and a power line takes its place.",
-    "Trees stood still in the wind. They now sway with it.",
-    "Graphics is a new setting. Auto keeps the flight smooth, and Battery makes the phone last longer.",
-    "The drone drifted as if there were wind. In calm air it now holds still.",
-    "The drone backed up after a stop. It now comes to rest where it stops.",
-    "Wind had no sign on the screen. Breeze and Gusty now show an arrow and a speed at the top.",
-    "Settings had 48 sliders. They are now a short list, and old slider values are cleared.",
-    "Settings were on the picture. They now slide in from the right with the flight picture still visible and no grey cover.",
-    "Connect was in a bar. It is Not connected in red, or Connected in the Live green.",
-    "A live link used to drop at once. It now asks before it drops.",
-    "The version was 1.2. It is now 1.3, grey at the bottom, and a tap opens this list.",
-    "The status and navigation bars were on screen. They are hidden, and the top readout sits higher.",
-    "The phone could leave landscape. It stays landscape.",
-    "The left readout had a wide gap on a wide phone. It sits further left.",
-    "Joystick logic was open. It starts collapsed.",
-    "The map arrow could leave the map. Aircraft and pad stay inside, with a short arrow out.",
-    "The function button did not open settings. It now opens and closes them.",
-    "Aircraft power did not reset. One camera-mode press now resets.",
-    "Joystick logic had no arrow; it now has a dropdown arrow.",
-    "The screen had these checklist lines apart. They are now together.",
-)
 
 internal const val CableHint =
     "Bottom USB-C, data cable, phone as host. Leave the clamp cable unplugged."
@@ -164,121 +124,175 @@ internal const val CableHint =
 internal const val CAMERA_FOV_H_DEGREES = 83.0
 internal val CAMERA_FOV_H_RADIANS = CAMERA_FOV_H_DEGREES * PI / 180.0
 
+/** How wide the camera sees with this zoom, in radians. */
+internal fun fovAt(zoom: Float): Double = 2.0 * atan(tan(CAMERA_FOV_H_RADIANS / 2.0) / zoom)
+
 @Composable
 fun YardApp(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFE7EEF4), surface = Panel)) {
-        var lastFrame by remember { mutableStateOf(0L) }
-        var confirmDisconnect by remember { mutableStateOf(false) }
-        var showChangelog by remember { mutableStateOf(false) }
-        var pictureWidth by remember { mutableIntStateOf(0) }
-        val picture = rememberFlightScene(model.map, model.graphics, model.activity, model.nextGoal)
-        LaunchedEffect(picture) {
-            while (isActive) {
-                withFrameNanos { frame ->
-                    if (lastFrame != 0L) {
-                        model.frame((frame - lastFrame) / 1_000_000_000f)
-                    }
-                    lastFrame = frame
-                    val flying = model.screen == Screen.FLIGHT
-                    val eye = if (flying) model.eye else tourView(model.map, frame)
-                    // From its own camera the drone is not in the picture.
-                    val drone = model.aircraft.takeIf { !flying || model.viewFrom == ViewFrom.BEHIND }
-                    val propSpeed = if (model.paused) 0f else model.propSpeed
-                    picture?.draw(frame, eye, pictureWidth, model.windSpeed, model.windTowardDeg, drone, propSpeed)
+        CompositionLocalProvider(LocalTick provides { model.buzz(Buzz.TICK) }) { Yard(model, onConnect, onDisconnect) }
+    }
+}
+
+@Composable
+private fun Yard(model: YardViewModel, onConnect: () -> Unit, onDisconnect: () -> Unit) {
+    val context = LocalContext.current
+    // Before the picture starts, which counts itself.
+    val starts = remember { PictureStarts.of(context) }
+    val pictureOff = remember { starts.off }
+    var closedReason by remember { mutableStateOf(CrashNote.take(context, starts.failed > 0)) }
+    var lastFrame by remember { mutableStateOf(0L) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    var showChangelog by remember { mutableStateOf(false) }
+    var pictureWidth by remember { mutableIntStateOf(0) }
+    var pictureHeight by remember { mutableIntStateOf(0) }
+    fun above() = viewFromAbove(model.map, model.aircraft, max(pictureWidth, 1).toFloat(), max(pictureHeight, 1).toFloat(),
+        model.goals().ifEmpty { listOfNotNull(model.goal()) })
+    val speed = model.speedRun
+    // The speed test is the same on every phone: by day, in clear air, and with nothing to fly to.
+    val picture = rememberFlightScene(
+        speed?.map ?: model.map, if (speed != null) Daylight.DAY else model.lightNow, if (speed != null) Weather.CLEAR else model.weatherNow, model.graphics,
+        model.course, if (speed != null || model.guide != null) Activity.FREE else model.activity, model.mission, model.nextGoal,
+    )
+    LaunchedEffect(picture, speed?.level) { picture?.force(speed?.level?.sharpness) }
+    LaunchedEffect(picture, picture?.now) { model.pictureNow = picture?.now }
+    DisposableEffect(picture) {
+        picture?.onPicture = { gapMs ->
+            val run = model.speedRun
+            if (run != null && picture?.shownMap == run.map) model.onTestPicture(gapMs, picture.painter.chipMs())
+        }
+        onDispose { picture?.onPicture = null }
+    }
+    LaunchedEffect(picture) {
+        while (isActive) {
+            withFrameNanos { frame ->
+                if (lastFrame != 0L) {
+                    model.frame((frame - lastFrame) / 1_000_000_000f)
                 }
-            }
-        }
-        LaunchedEffect(Unit) {
-            // The map cards need all of them. This way the first screen does not wait for that.
-            withContext(Dispatchers.Default) { FlightMap.entries.forEach(::builtWorld) }
-        }
-        val world = builtWorld(model.map)
-        val haptics = LocalHapticFeedback.current
-        LaunchedEffect(model.stage) {
-            if (model.stage == Stage.CRASHED) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        }
-        LaunchedEffect(model.audible) { if (model.audible) playFlight(model.sound) }
-        BackHandler(enabled = model.screen != Screen.WELCOME) {
-            when {
-                model.screen == Screen.CHOOSE -> model.openWelcome()
-                model.summary != null -> model.openChoice()
-                else -> model.toggleSidebar()
-            }
-        }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-        // The surface keeps its size when the settings open. Only the picture on it gets narrower.
-        if (picture != null) AndroidView({ picture.surface }, Modifier.fillMaxSize()) else NoPicture()
-        when (model.screen) {
-            Screen.WELCOME -> WelcomeScreen(model, onChangelog = { showChangelog = true })
-            Screen.CHOOSE -> ChooseScreen(model, onConnect, onAskDisconnect = { confirmDisconnect = true })
-            Screen.FLIGHT -> Unit
-        }
-        // On the other screens this stays empty, and only measures how wide the picture is.
-        Row(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { pictureWidth = it.width }) {
-                if (model.screen != Screen.FLIGHT) return@Box
-                Canvas(Modifier.fillMaxSize()) {
-                    val craft = model.aircraft
-                    val eye = model.eye
-                    if (model.flash > 0.01f) drawRect(NotConnectedRed, alpha = 0.5f * model.flash)
-                    if (model.stage == Stage.PARKED || model.stage == Stage.CRASHED) return@Canvas
-                    if (model.viewFrom == ViewFrom.CAMERA) drawCrosshair()
-                    val goal = model.goal()
-                    if (goal != null) {
-                        drawGoal(goal, eye)
-                        return@Canvas
-                    }
-                    // Right above the pad there is nothing to find.
-                    if (distanceFromPad(craft) < NEAR_PAD_METERS) return@Canvas
-                    val homeCam = cameraPoint(
-                        craft.homeX,
-                        0.02f,
-                        craft.homeZ,
-                        eye.x,
-                        eye.y,
-                        eye.z,
-                        eye.yawDeg,
-                        eye.gimbalDeg,
+                lastFrame = frame
+                val test = model.speedRun
+                picture?.veil?.frame(frame, instant = test != null)
+                if (test != null) {
+                    val eye = tourView(test.map, frame)
+                    val seconds = frame / 1_000_000L % 600_000L / 1000f
+                    val life = Life.of(test.map, Activity.FREE).poses(seconds, Spot(eye.x, eye.y, eye.z), null)
+                    picture?.draw(frame, eye, pictureWidth, TEST_WIND, 45f, life = life)
+                    return@withFrameNanos
+                }
+                val guide = model.guide
+                if (guide != null) {
+                    // A little larger than the glass, because the frame around it may move on a moment earlier.
+                    if (guide.width > 0) picture?.draw(
+                        frame, guide.flight.eye, pictureWidth, 0f, 0f, guide.flight.craft, propSpeed = 1f, into = guide.glass().inflate(GLASS_ROOM),
                     )
-                    if (homeCam != null) {
-                        val arrow = homeArrow(homeCam, size.width, size.height, CAMERA_FOV_H_RADIANS)
-                        if (arrow != null) drawHomeArrow(arrow)
-                    }
+                    return@withFrameNanos
                 }
-                FlightHud(model = model, world = world)
+                val flying = model.screen == Screen.FLIGHT
+                val eye = if (model.mapOpen) above() else if (flying) model.eye else tourView(picture?.shownMap ?: model.map, frame)
+                // From its own camera the drone is not in the picture.
+                val drone = model.aircraft.takeIf { !flying || model.viewFrom == ViewFrom.BEHIND }
+                picture?.draw(frame, eye, pictureWidth, model.windSpeed, model.windTowardDeg, drone, model.propSpeed, hazy = !model.mapOpen,
+                    zoom = if (flying && !model.mapOpen) model.zoom else 1f, filming = model.filming && !model.paused, life = model.lifeAround(eye), ghost = model.ghostFor(eye), held = model.paused)
             }
-            AnimatedVisibility(
-                visible = model.sidebarOpen,
-                enter = slideInHorizontally { sidebarEnterOffsetPx(it) } +
-                    expandHorizontally(expandFrom = Alignment.End),
-                exit = slideOutHorizontally { sidebarEnterOffsetPx(it) } +
-                    shrinkHorizontally(shrinkTowards = Alignment.End),
-            ) {
-                SettingsSidebar(
-                    model,
-                    world,
-                    onConnect,
-                    onAskDisconnect = { confirmDisconnect = true },
-                    onChangelog = { showChangelog = true },
-                    onClose = model::closeSidebar,
-                    modifier = Modifier.fillMaxHeight(),
-                )
-            }
-        }
-        }
-        if (confirmDisconnect) {
-            DisconnectDialog(
-                onDisconnect = {
-                    confirmDisconnect = false
-                    onDisconnect()
-                },
-                onCancel = { confirmDisconnect = false },
-            )
-        }
-        if (showChangelog) {
-            ChangelogDialog(onClose = { showChangelog = false })
         }
     }
+    LaunchedEffect(Unit) {
+        // The map cards need all of them. This way the first screen does not wait for that.
+        withContext(Dispatchers.Default) { FlightMap.entries.forEach { Life.of(it, Activity.FREE) } }
+    }
+    CameraWork(model, picture)
+    val world = builtWorld(model.map)
+    LaunchedEffect(model.audible) { if (model.audible) playFlight(model.sound) }
+    BackHandler(enabled = model.screen != Screen.WELCOME || model.guide != null) {
+        when {
+            model.testingSpeed -> model.closeSpeedTest()
+            model.guide != null -> model.closeGuide()
+            model.controllerOpen -> model.closeController()
+            model.screen == Screen.CHOOSE -> model.openWelcome()
+            model.mapOpen -> model.toggleMap()
+            model.homeMenu -> model.closeHomeMenu()
+            model.summary != null -> model.openChoice()
+            else -> model.toggleSidebar()
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    if (picture != null) AndroidView({ picture.surface }, Modifier.fillMaxSize()) else NoPicture()
+    // While one map or light makes way for the next. The lesson has its picture inside a window of its own.
+    if (picture != null && model.guide == null) VeilOver(picture.veil)
+    // The glass of the phone in the lesson is a window to the picture, so nothing else may be there.
+    if (model.guide == null) when (model.screen) {
+        Screen.WELCOME -> WelcomeScreen(model, onChangelog = { showChangelog = true })
+        Screen.CHOOSE -> ChooseScreen(model, onConnect, onAskDisconnect = { confirmDisconnect = true })
+        Screen.FLIGHT -> Unit
+    }
+    // On the other screens this stays empty, and only measures how wide the picture is.
+        Box(Modifier.fillMaxSize().onSizeChanged { pictureWidth = it.width; pictureHeight = it.height }) {
+            if (model.screen != Screen.FLIGHT || model.testingSpeed || model.guide != null) return@Box
+            if (model.mapOpen) {
+                BigMap(model, above())
+                return@Box
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val craft = model.aircraft
+                val eye = model.eye
+                if (model.flash > 0.01f) drawRect(NotConnectedRed, alpha = 0.5f * model.flash)
+                if (model.trouble == Trouble.SIGNAL) drawNoSignal(model.raceSeconds)
+                if (model.blink > 0.01f) drawRect(Color.White, alpha = 0.7f * model.blink)
+                if (model.stage == Stage.PARKED || model.stage == Stage.CRASHED) return@Canvas
+                val fov = fovAt(model.zoom)
+                if (model.viewFrom == ViewFrom.CAMERA) drawCrosshair()
+                val goal = model.goal()
+                if (goal != null) {
+                    drawGoal(goal, eye, fov)
+                    return@Canvas
+                }
+                // Right above the pad there is nothing to find.
+                if (distanceFromPad(craft) < NEAR_PAD_METERS) return@Canvas
+                val homeCam = cameraPoint(
+                    craft.homeX,
+                    0.02f,
+                    craft.homeZ,
+                    eye.x,
+                    eye.y,
+                    eye.z,
+                    eye.yawDeg,
+                    eye.gimbalDeg,
+                )
+                if (homeCam != null) {
+                    val arrow = homeArrow(homeCam, size.width, size.height, fov)
+                    if (arrow != null) drawHomeArrow(arrow)
+                }
+            }
+            FlightHud(model = model, world = world, onConnect = {
+                model.onReconnect()
+                onConnect()
+            })
+            if (!model.paused) Remark(model)
+            if (model.homeMenu) HomeMenu(model)
+    }
+    SettingsMenu(model, onConnect, onAskDisconnect = { confirmDisconnect = true }, onChangelog = { showChangelog = true })
+    }
+    if (model.controllerOpen && model.guide == null) ControllerScreen(model)
+    model.guide?.let { RemoteGuideScreen(model, it) }
+    SpeedTestScreen(model)
+    if (confirmDisconnect) {
+        DisconnectDialog(
+            onDisconnect = {
+                confirmDisconnect = false
+                onDisconnect()
+            },
+            onCancel = { confirmDisconnect = false },
+        )
+    }
+    closedReason?.let { ClosedLastTime(it, pictureOff, onAgain = starts::worked, onClose = { closedReason = null }) }
+    if (showChangelog) {
+        ChangesDialog(onClose = { showChangelog = false })
+    }
+}
+
+@Composable
+private fun VeilOver(veil: Veil) = Canvas(Modifier.fillMaxSize()) {
+    if (veil.shade > 0f) drawRect(VeilColor, alpha = veil.shade)
 }
 
 @Composable
@@ -299,14 +313,18 @@ private fun DrawScope.drawCrosshair() {
 private fun FlightHud(
     model: YardViewModel,
     world: BuiltWorld,
+    onConnect: () -> Unit,
 ) {
     val craft = model.aircraft
     val sticks = model.sticksOnScreen()
+    // A gamepad flies without the cable that the remote needs.
+    val padName = model.controller.pad?.name?.takeIf { model.phase !is LinkPhase.Connected }
     val screenWidth = LocalConfiguration.current.screenWidthDp
     val left = leftHudPadding(screenWidth)
     Box(
         Modifier
             .fillMaxSize()
+            .closesLandMenu(model)
             .padding(top = TopHudPadding, bottom = 8.dp, end = 10.dp)
             .padding(start = left),
     ) {
@@ -314,19 +332,29 @@ private fun FlightHud(
             Modifier.fillMaxWidth().align(Alignment.TopCenter),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HomeIcon()
-            // The open menu says this itself, and takes the width.
-            if (!model.sidebarOpen) Text(
-                statusWord(model.phase, model.pace),
+            HomeButton(model::openHomeMenu)
+            Text(
+                padName ?: statusWord(model.phase, model.pace),
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .padding(start = 8.dp)
+                    .padding(start = 2.dp)
                     .widthIn(max = if (screenWidth >= WIDE_PHONE_WIDTH_DP) 240.dp else 180.dp)
-                    .background(statusPillColor(model.phase, model.pace), RoundedCornerShape(4.dp))
-                    .clickable { model.toggleSidebar() }
+                    .background(if (padName != null) LiveGreen else statusPillColor(model.phase, model.pace), RoundedCornerShape(4.dp))
+                    .tappable { model.openSidebar(SideTab.CONTROLS) }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+            if (model.missesRemote) Text(
+                "Reconnect",
+                color = Ink,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .background(Color.White, RoundedCornerShape(4.dp))
+                    .tappable(onClick = onConnect)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
             Row(
@@ -335,7 +363,7 @@ private fun FlightHud(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BatteryReading(model.charge)
-                if (model.wind != Wind.CALM && !model.sidebarOpen) {
+                if (model.windNow != Wind.CALM) {
                     WindReading(model.windSpeed, model.windTowardDeg - craft.yawDeg, model.units)
                 }
                 SpeedMode.entries.forEach { speed ->
@@ -346,7 +374,7 @@ private fun FlightHud(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .padding(horizontal = 4.dp)
-                            .clickable(enabled = !model.remoteDriving) { model.selectMode(speed) },
+                            .tappable(enabled = !model.remoteDriving) { model.selectMode(speed) },
                     )
                 }
                 Text(
@@ -357,19 +385,6 @@ private fun FlightHud(
                 )
                 MoreButton(onClick = { model.toggleSidebar() })
             }
-        }
-        val corner = Modifier.align(Alignment.TopStart).padding(top = 40.dp)
-        if (model.stage == Stage.PARKED || model.stage == Stage.CRASHED) {
-            // The remote has no button for this, so the screen offers it either way.
-            RoundAction("Take off", filled = false, enabled = model.stage == Stage.PARKED && model.summary == null, model::takeOff, corner)
-        } else {
-            RoundAction(
-                if (model.returnHome) "Stop return" else "Return home",
-                filled = model.returnHome,
-                enabled = !model.remoteDriving || model.returnHome,
-                onClick = model::toggleReturnHome,
-                modifier = corner,
-            )
         }
         val inward = stickPadInwardShift(model.remoteDriving, model.stickSize)
         StickPad(
@@ -395,18 +410,15 @@ private fun FlightHud(
             onTilt = model::tiltCamera,
             modifier = Modifier.align(Alignment.CenterEnd),
         )
-        Telemetry(craft, world, model.units, model.goal(), Modifier.align(Alignment.BottomStart))
+        Telemetry(craft, model.map, model.units, model.goal(), model::toggleMap, Modifier.align(Alignment.BottomStart))
         ChallengeReading(model, Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
-        Text(
-            "Reset",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .clickable { model.reset() }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+        if (model.summary == null) {
+            ShotBar(model, Modifier.align(Alignment.TopCenter).padding(top = 40.dp, start = 136.dp, end = 206.dp))
+            CameraButtons(model, Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 48.dp))
+        }
         FlightMessage(model, Modifier.align(Alignment.Center))
+        // Last, so that its two ways down lie over the stick.
+        LandButton(model, Modifier.align(Alignment.TopStart).padding(top = 40.dp))
     }
 }
 
@@ -417,9 +429,19 @@ internal fun returnBlockedMessage(overhead: ObstacleKind?): String {
     return "Return home stopped because $what is overhead. Fly clear of it, then try again."
 }
 
+/** Pauses the flight and asks what is next. */
+@Composable
+private fun HomeButton(onClick: () -> Unit) {
+    // Larger than the house in it, so that a thumb finds it.
+    Box(
+        Modifier.size(width = 34.dp, height = 32.dp).tappable(onClickLabel = "Pause and menu", onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { HomeIcon() }
+}
+
 @Composable
 private fun HomeIcon() {
-    Canvas(Modifier.size(18.dp)) {
+    Canvas(Modifier.size(20.dp)) {
         val path = Path().apply {
             moveTo(size.width * 0.5f, size.height * 0.16f)
             lineTo(size.width * 0.12f, size.height * 0.46f)
@@ -443,7 +465,7 @@ private fun MoreButton(onClick: () -> Unit) {
     Row(
         Modifier
             .background(Color.Black.copy(alpha = 0.28f), RoundedCornerShape(11.dp))
-            .clickable(onClick = onClick)
+            .tappable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -454,51 +476,17 @@ private fun MoreButton(onClick: () -> Unit) {
     }
 }
 
-/** The round button at the top left: Take off on the ground, Return home in the air. */
 @Composable
-private fun RoundAction(
-    label: String,
-    filled: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier,
-) {
-    Row(
-        modifier.clickable(enabled = enabled, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(28.dp)
-                .background(if (filled) Color.White else Color.Black.copy(alpha = 0.2f), CircleShape)
-                .border(1.5.dp, Color.White, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.size(14.dp)) {
-                val ink = if (filled) Ink else Color.White
-                drawLine(ink, Offset(size.width / 2f, size.height * 0.82f), Offset(size.width / 2f, size.height * 0.22f), 2f)
-                drawLine(ink, Offset(size.width * 0.22f, size.height * 0.48f), Offset(size.width / 2f, size.height * 0.18f), 2f)
-                drawLine(ink, Offset(size.width * 0.78f, size.height * 0.48f), Offset(size.width / 2f, size.height * 0.18f), 2f)
-            }
-        }
-        Text(
-            label,
-            color = Color.White,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 6.dp),
-        )
-    }
-}
-
-@Composable
-private fun Telemetry(craft: AircraftState, world: BuiltWorld, units: Units, goal: Spot?, modifier: Modifier) {
+private fun Telemetry(craft: AircraftState, map: FlightMap, units: Units, goal: Spot?, onMap: () -> Unit, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        val picture = rememberMapPicture(map)
         Canvas(
             Modifier
-                .size(54.dp)
-                .background(world.chartFill, RoundedCornerShape(4.dp)),
+                .size(104.dp, 70.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .tappable(onClickLabel = "Open the whole map", onClick = onMap),
         ) {
-            drawMiniMap(craft, world, goal)
+            drawMiniMap(craft, map, picture, goal)
         }
         Column(Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -574,7 +562,7 @@ internal fun statusWord(phase: LinkPhase, pace: Pace): String = when (phase) {
         Pace.SLOW -> "Slow"
         Pace.SILENT -> "Silent. On-screen sticks are flying."
     }
-    LinkPhase.NoDevice -> "No controller. Plug in the bottom port, then tap Connect."
+    LinkPhase.NoDevice -> "No controller. Plug your phone into the remote's bottom port."
     LinkPhase.NeedsPermission -> "Allow USB access, then the sticks can be read."
     LinkPhase.Probing -> "Looking for the sticks."
     LinkPhase.Waiting -> "Waiting for the first stick message."
@@ -613,181 +601,6 @@ internal fun connectPressAsksBeforeDisconnect(phase: LinkPhase): Boolean = phase
 internal fun leftHudPadding(screenWidthDp: Int): Dp =
     if (screenWidthDp >= WIDE_PHONE_WIDTH_DP) 2.dp else 12.dp
 
-internal data class MapGlyph(
-    val x: Float,
-    val y: Float,
-    val offMap: Boolean,
-    val outX: Float,
-    val outY: Float,
-)
-
-/**
- * The minimap's one projection, north up. Every mark and the aircraft go through it,
- * so a gap on the map is the same number of meters whatever is drawn there.
- */
-internal data class MinimapWindow(
-    val centerX: Float,
-    val centerZ: Float,
-    val sizePx: Float,
-    val marginPx: Float,
-    val halfMeters: Float = MINIMAP_HALF_METERS,
-) {
-    /** Pixels per meter. */
-    val scale: Float = (sizePx / 2f - marginPx).coerceAtLeast(1f) / halfMeters.coerceAtLeast(1f)
-
-    fun x(worldX: Float): Float = sizePx / 2f + (worldX - centerX) * scale
-
-    fun y(worldZ: Float): Float = sizePx / 2f - (worldZ - centerZ) * scale
-}
-
-internal data class MinimapLayout(
-    val window: MinimapWindow,
-    val aircraft: MapGlyph,
-    val pad: MapGlyph,
-    val yawDeg: Float,
-)
-
-/**
- * A mark past the window sits on the inner edge, and [MapGlyph.outX]/[MapGlyph.outY]
- * point toward where it really is.
- */
-internal fun minimapPoint(worldX: Float, worldZ: Float, window: MinimapWindow): MapGlyph {
-    val rawX = window.x(worldX)
-    val rawY = window.y(worldZ)
-    val minC = window.marginPx
-    val maxC = window.sizePx - window.marginPx
-    val vx = rawX - window.sizePx / 2f
-    val vy = rawY - window.sizePx / 2f
-    val len = hypot(vx, vy)
-    return MapGlyph(
-        x = rawX.coerceIn(minC, maxC),
-        y = rawY.coerceIn(minC, maxC),
-        offMap = rawX < minC || rawX > maxC || rawY < minC || rawY > maxC,
-        outX = if (len < 1f) 0f else vx / len,
-        outY = if (len < 1f) 0f else vy / len,
-    )
-}
-
-/** The aircraft's arrow around its own mark. The tip leads, clockwise from north as yaw grows. */
-internal data class HeadingArrow(val tip: Offset, val left: Offset, val right: Offset)
-
-internal fun headingArrow(x: Float, y: Float, yawDeg: Float): HeadingArrow {
-    val yaw = yawDeg * (PI.toFloat() / 180f)
-    val s = sin(yaw)
-    val c = cos(yaw)
-    fun at(forward: Float, side: Float) = Offset(x + s * forward + c * side, y - c * forward + s * side)
-    return HeadingArrow(tip = at(5f, 0f), left = at(-4f, -3.5f), right = at(-4f, 3.5f))
-}
-
-internal data class MapOrigin(val x: Float, val y: Float)
-
-/** The square window sits in the middle when the minimap canvas is not square. */
-internal fun minimapOrigin(width: Float, height: Float): MapOrigin {
-    val side = min(width, height)
-    return MapOrigin((width - side) / 2f, (height - side) / 2f)
-}
-
-/**
- * A short arrow on the minimap edge. The tip points along [outX]/[outY],
- * toward where a clamped mark really is, and every vertex stays inside the canvas.
- */
-internal data class MapEdgeArrow(
-    val tipX: Float,
-    val tipY: Float,
-    val leftX: Float,
-    val leftY: Float,
-    val rightX: Float,
-    val rightY: Float,
-) {
-    fun inside(width: Float, height: Float): Boolean =
-        listOf(tipX to tipY, leftX to leftY, rightX to rightY).all { (px, py) ->
-            px >= -0.01f && py >= -0.01f && px <= width + 0.01f && py <= height + 0.01f
-        }
-}
-
-internal fun mapEdgeArrow(
-    x: Float,
-    y: Float,
-    outX: Float,
-    outY: Float,
-    width: Float,
-    height: Float,
-    length: Float = 6.5f,
-    wing: Float = 2.5f,
-    inset: Float = 1.5f,
-): MapEdgeArrow {
-    val span = hypot(outX, outY).coerceAtLeast(1e-4f)
-    val ux = outX / span
-    val uy = outY / span
-    val room = outwardRoom(x, y, ux, uy, width, height, inset).coerceAtLeast(0f)
-    val reach = min(length, room)
-    val tipX = x + ux * reach
-    val tipY = y + uy * reach
-    val px = -uy
-    val py = ux
-    var usedWing = wing
-    repeat(8) {
-        val tailX = tipX - ux * reach
-        val tailY = tipY - uy * reach
-        val leftX = tailX + px * usedWing
-        val leftY = tailY + py * usedWing
-        val rightX = tailX - px * usedWing
-        val rightY = tailY - py * usedWing
-        val arrow = MapEdgeArrow(tipX, tipY, leftX, leftY, rightX, rightY)
-        if (arrow.inside(width, height)) return arrow
-        usedWing *= 0.6f
-    }
-    return MapEdgeArrow(tipX, tipY, tipX, tipY, tipX, tipY)
-}
-
-private fun outwardRoom(
-    x: Float,
-    y: Float,
-    ux: Float,
-    uy: Float,
-    width: Float,
-    height: Float,
-    inset: Float,
-): Float {
-    val roomX = when {
-        ux > 1e-4f -> (width - inset - x) / ux
-        ux < -1e-4f -> (x - inset) / -ux
-        else -> Float.POSITIVE_INFINITY
-    }
-    val roomY = when {
-        uy > 1e-4f -> (height - inset - y) / uy
-        uy < -1e-4f -> (y - inset) / -uy
-        else -> Float.POSITIVE_INFINITY
-    }
-    return min(roomX, roomY)
-}
-
-/** The window stays on the midpoint, so a long flight pins both marks to opposite edges. */
-internal fun minimapLayout(
-    aircraftX: Float,
-    aircraftZ: Float,
-    yawDeg: Float,
-    homeX: Float,
-    homeZ: Float,
-    sizePx: Float,
-    marginPx: Float,
-    halfMeters: Float = MINIMAP_HALF_METERS,
-): MinimapLayout {
-    val window = MinimapWindow(
-        centerX = (aircraftX + homeX) / 2f,
-        centerZ = (aircraftZ + homeZ) / 2f,
-        sizePx = sizePx,
-        marginPx = marginPx,
-        halfMeters = halfMeters,
-    )
-    return MinimapLayout(
-        window = window,
-        aircraft = minimapPoint(aircraftX, aircraftZ, window),
-        pad = minimapPoint(homeX, homeZ, window),
-        yawDeg = yawDeg,
-    )
-}
-
 @Composable
 private fun DisconnectDialog(onDisconnect: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
@@ -796,22 +609,6 @@ private fun DisconnectDialog(onDisconnect: () -> Unit, onCancel: () -> Unit) {
         text = { Text("Stop reading the remote?") },
         confirmButton = { Button(onClick = onDisconnect) { Text("Disconnect") } },
         dismissButton = { Button(onClick = onCancel) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun ChangelogDialog(onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(APP_VERSION) },
-        text = {
-            Column {
-                ScreenChangelog.forEach { line ->
-                    Text(line, modifier = Modifier.padding(bottom = 8.dp))
-                }
-            }
-        },
-        confirmButton = { Button(onClick = onClose) { Text("Close") } },
     )
 }
 
@@ -892,85 +689,9 @@ private fun StickPad(
 }
 
 @Composable
-private fun SettingsSidebar(
-    model: YardViewModel,
-    world: BuiltWorld,
-    onConnect: () -> Unit,
-    onAskDisconnect: () -> Unit,
-    onChangelog: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BoxWithConstraints(modifier.fillMaxHeight()) {
-    Box(
-        Modifier
-            .width(sidebarWidth(maxWidth))
-            .fillMaxHeight()
-            .background(Color(0xF7161618)),
-    ) {
-    Box(Modifier.matchParentSize().clickable { })
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-    Column(
-        Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BackArrow(
-                Modifier
-                    .clickable(onClickLabel = "Back", onClick = onClose)
-                    .padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
-            )
-            Text(
-                if (model.stage == Stage.PARKED) "Settings" else "Paused",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        if (model.stage != Stage.PARKED) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) {
-                OptionChip("Resume", true, Modifier.weight(1f), onClose)
-                OptionChip("Restart", false, Modifier.weight(1f), model::reset)
-                OptionChip("End flight", false, Modifier.weight(1f), model::openChoice)
-            }
-        } else {
-            OptionChip("Leave flight", false, Modifier.fillMaxWidth().padding(top = 8.dp), model::openChoice)
-        }
-        ConnectButton(model.phase, onConnect, onAskDisconnect, Modifier.padding(top = 8.dp))
-        SideHeading("Map")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            for (map in FlightMap.entries) {
-                OptionChip(map.label, model.map == map, Modifier.weight(1f)) { model.selectMap(map) }
-            }
-        }
-        Text(world.note, color = Color(0xFFC5D0D8), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
-        FlightSettings(model)
-    }
-        Text(
-            APP_VERSION,
-            color = Muted,
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .clickable(onClickLabel = "What changed", onClick = onChangelog)
-                .padding(top = 8.dp, bottom = 4.dp),
-        )
-    }
-    }
-    }
-}
-
-@Composable
 internal fun ConnectButton(phase: LinkPhase, onConnect: () -> Unit, onAskDisconnect: () -> Unit, modifier: Modifier) {
     Button(
-        onClick = { if (connectPressAsksBeforeDisconnect(phase)) onAskDisconnect() else onConnect() },
+        onClick = ticking { if (connectPressAsksBeforeDisconnect(phase)) onAskDisconnect() else onConnect() },
         modifier = modifier,
         colors = ButtonDefaults.buttonColors(containerColor = connectColor(phase), contentColor = Color.White),
     ) { Text(connectLabel(phase)) }
@@ -1008,8 +729,9 @@ internal fun OptionChip(label: String, selected: Boolean, modifier: Modifier, on
         color = if (selected) Ink else Color.White,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier
+            .focusRing(RoundedCornerShape(8.dp))
             .background(if (selected) Color.White else Color(0xFF2A2A2E), RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .tappable(onClick = onClick)
             .padding(vertical = 7.dp),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )

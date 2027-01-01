@@ -9,6 +9,7 @@ import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.random.Random
 
 /*
  * The pad is on top of the cliffs, with the sea to the north. A lighthouse stands on a headland to the
@@ -24,7 +25,8 @@ private val TURF = Color(0xFF7FA052)
 private val HEATH = Color(0xFF6C8A4B)
 private val CLIFF = Color(0xFFB9A88C)
 private val BEACH = Color(0xFFE3D2A2)
-private val SEA = Color(0xFF2C7396)
+private val SEA = Color(0xFF1B5C7C)
+private val SHALLOWS = Color(0xFF5FB0A8)
 
 internal val coastWorld: BuiltWorld by lazy { Coast().build() }
 
@@ -38,8 +40,11 @@ private class Coast : Scenery(404) {
     fun build(): BuiltWorld {
         b.addHills(TURF, Color(0xFF5C7F50)) { angle -> sin(angle) > -0.12f }
         b.addTerrain(land, ::colorAt) { steep -> if (steep > 0.25f) Finish.ROCK else Finish.GRASS }
-        b.addSlab(b.ground, -2400f, -100f, 2400f, 2400f, SEA_Y, SEA, Finish.WATER)
-        chart()
+        // Fine squares where the shore is, then the open sea around them.
+        b.addWater(land, -450f, -100f, 450f, 300f, 10f, SHALLOWS, SEA, 4f)
+        for ((x0, z0, x1, z1) in listOf(
+            listOf(-2400f, -100f, -450f, 2400f), listOf(450f, -100f, 2400f, 2400f), listOf(-450f, 300f, 450f, 2400f),
+        )) b.addSlab(b.water, x0, z0, x1, z1, SEA_Y, SEA)
         lighthouse()
         arch(-22f, 128f, 13f, 4.2f, alongX = true)
         arch(52f, 158f, 11f, 3.8f, alongX = false)
@@ -56,9 +61,10 @@ private class Coast : Scenery(404) {
             obstacles = b.obstacles,
             note = "Cliffs above the sea. Two rock arches stand off the coast, wide enough to fly through.",
             chartFill = TURF,
-            chartSky = Color(0xFFB7D4EA),
-            marks = marks + padMarks(),
             terrain = land,
+            water = b.water,
+            waterLevel = SEA_Y,
+            mirrorHeight = 4f,
             tourRadius = 130f,
             tourHeight = 48f,
         )
@@ -101,17 +107,6 @@ private class Coast : Scenery(404) {
         return blend(wet, tint(BEACH, 0.82f), bay(x) * smooth(SEA_Y + 0.9f, SEA_Y + 0.2f, h))
     }
 
-    private fun chart() {
-        val size = 12f
-        for (i in -30 until 30) for (j in -4 until 30) {
-            val x = i * size
-            val z = j * size
-            val h = y(x + size / 2f, z + size / 2f)
-            if (h < SEA_Y) mark(x, z, x + size, z + size, SEA)
-            else if (h < -6f) mark(x, z, x + size, z + size, BEACH)
-        }
-    }
-
     private fun lighthouse() {
         val kind = ObstacleKind.LIGHTHOUSE
         val y = y(HEAD_X, HEAD_Z)
@@ -123,9 +118,8 @@ private class Coast : Scenery(404) {
         }
         val gallery = y + 18.5f
         b.addPillar(kind, HEAD_X, HEAD_Z, gallery, gallery + 0.3f, 2.9f, 2.9f, STEEL, sides = 18)
-        b.addPillar(kind, HEAD_X, HEAD_Z, gallery + 0.3f, gallery + 2.5f, 1.4f, 1.4f, Color(0xFFF3E39A), Finish.GLOSS)
+        b.addPillar(kind, HEAD_X, HEAD_Z, gallery + 0.3f, gallery + 2.5f, 1.4f, 1.4f, Color(0xFFF3E39A), Finish.LAMP)
         b.addPillar(kind, HEAD_X, HEAD_Z, gallery + 2.5f, gallery + 3.9f, 1.8f, 0.2f, red)
-        marks += ChartMark.Disc(HEAD_X, HEAD_Z, 4f, red)
 
         val x = HEAD_X - 13f
         val z = HEAD_Z - 9f
@@ -138,11 +132,14 @@ private class Coast : Scenery(404) {
             window(x + at, g + 0.9f, z - 3f, -1f)
             window(x + at, g + 0.9f, z + 3f, 1f)
         }
-        mark(x - 4f, z - 3f, x + 4f, z + 3f, Color(0xFF4E5560))
     }
 
-    private fun rock(x: Float, y: Float, z: Float, r: Float) =
-        b.addClump(ObstacleKind.ROCK, x, y, z, r, tint(CLIFF, 0.82f + 0.16f * random.nextFloat()), random, Finish.ROCK)
+    private fun rock(x: Float, y: Float, z: Float, r: Float) {
+        val color = tint(CLIFF, 0.82f + 0.16f * random.nextFloat())
+        b.addClump(ObstacleKind.ROCK, x, y, z, r, color, Random((x * 131f + y * 17f + z * 71f).toInt()), Finish.ROCK)
+        // As many as the shape of a rock once took, so that everything placed after it stays where it was.
+        repeat(49) { random.nextFloat() }
+    }
 
     /** Boulders in a half circle over the water. The way through runs north when the arch stands [alongX]. */
     private fun arch(x: Float, z: Float, radius: Float, thick: Float, alongX: Boolean) {
@@ -166,7 +163,6 @@ private class Coast : Scenery(404) {
             val px = (if (alongX) x + foot else x) + cos(a) * 2f
             val pz = (if (alongX) z else z + foot) + sin(a) * 2f
             rock(px, SEA_Y - 0.5f, pz, thick * 0.8f)
-            marks += ChartMark.Disc(px, pz, thick, CLIFF)
         }
     }
 
@@ -181,7 +177,6 @@ private class Coast : Scenery(404) {
                 up += r * 0.75f
                 r *= 0.88f
             }
-            marks += ChartMark.Disc(x, z, 4.6f, CLIFF)
         }
         repeat(46) {
             val x = random.nextFloat() * 520f - 260f
@@ -202,7 +197,6 @@ private class Coast : Scenery(404) {
             b.addSolidBox(kind, x - 0.04f, g - 0.3f, z - 0.04f, x + 0.04f, g + 2.1f, z + 0.04f, TRIM)
             b.addCone(kind, x, z, g + 1.8f, g + 2.5f, 1.5f, color, Finish.PAINT)
             b.addBox(b.ground, x + 0.6f, g - 0.4f, z - 1.8f, x + 1.4f, g + 0.12f, z + 0.1f, colors[(i + 1) % colors.size])
-            marks += ChartMark.Disc(x, z, 1.5f, color)
         }
         for (i in 0 until 5) {
             val x = BAY_X - 14f + i * 5f
@@ -222,9 +216,8 @@ private class Coast : Scenery(404) {
         b.addSolidBox(kind, x + 3.5f, SEA_Y - 0.2f, z - 1f, x + 5f, SEA_Y + 1.5f, z + 1f, hull, Finish.PAINT)
         b.addSolidBox(kind, x - 4.6f, SEA_Y + 1.2f, z - 1.7f, x + 5.1f, SEA_Y + 1.35f, z + 1.7f, TRIM, Finish.PAINT)
         b.addSolidBox(kind, x + 0.4f, SEA_Y + 1.35f, z - 1.1f, x + 2.8f, SEA_Y + 3.4f, z + 1.1f, TRIM, Finish.PAINT)
-        b.addSolidBox(kind, x + 0.3f, SEA_Y + 2.4f, z - 1.12f, x + 2.84f, SEA_Y + 3f, z + 1.12f, GLASS, Finish.GLOSS)
+        b.addSolidBox(kind, x + 0.3f, SEA_Y + 2.4f, z - 1.12f, x + 2.84f, SEA_Y + 3f, z + 1.12f, GLASS, Finish.PANE)
         b.addSolidBox(kind, x - 2.1f, SEA_Y + 1.35f, z - 0.08f, x - 1.94f, SEA_Y + 6.4f, z + 0.08f, STEEL)
-        marks += ChartMark.Disc(x, z, 3f, TRIM)
     }
 
     /** A low fence along the edge north of the pad, benches with a view, and a small car park behind. */
@@ -239,7 +232,6 @@ private class Coast : Scenery(404) {
         for ((bx, bz) in listOf(-14f to 30f, 16f to 28f)) bench(bx, bz, y(bx, bz))
         for (i in 0 until 4) car(-14f + i * 3.2f, -9f, eastWest = false)
         b.addSlab(b.ground, -17f, -12f, -2f, -6f, ROAD_Y, ASPHALT, Finish.ASPHALT)
-        mark(-17f, -12f, -2f, -6f, ASPHALT)
     }
 
     private fun trees() {

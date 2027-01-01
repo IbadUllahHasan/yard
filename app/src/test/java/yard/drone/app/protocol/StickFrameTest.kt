@@ -65,7 +65,7 @@ class StickFrameTest {
         assertEquals(1, second.size)
         assertNull(StickFrame.parse(second[0]))
         assertEquals(SpeedMode.CINE, StickFrame.flightMode(second[0]))
-        assertEquals(true, StickFrame.returningHome(second[0]))
+        assertEquals(true, bit(second[0], 0x80))
     }
 
     @Test
@@ -76,8 +76,8 @@ class StickFrameTest {
         assertNull(StickFrame.flightMode(sticks))
         assertNull(StickFrame.parse(buttons))
         assertEquals(SpeedMode.NORMAL, StickFrame.flightMode(buttons))
-        assertEquals(false, StickFrame.returningHome(buttons))
-        assertNull(StickFrame.returningHome(sticks))
+        assertEquals(false, bit(buttons, 0x80))
+        assertNull(bit(sticks, 0x80))
 
         val frames = DumlStream().push(sticks + buttons)
         assertEquals(2, frames.size)
@@ -92,47 +92,40 @@ class StickFrameTest {
         val frame = Duml.encode(0x06, 0x0A, Duml.CMD_TYPE, Duml.CMD_SET, Duml.STICK_POLL, payload, 1)
         assertEquals(58, frame.size)
         assertNull(StickFrame.flightMode(frame))
-        assertNull(StickFrame.returningHome(frame))
+        assertNull(bit(frame, 0x80))
     }
 
     @Test
     fun returnHomeIsBit0x0080AndIgnoresTheModeBits() {
-        assertEquals(true, StickFrame.returningHome(buttonReply(0x0080)))
-        assertEquals(false, StickFrame.returningHome(buttonReply(0x0000)))
-        assertEquals(false, StickFrame.returningHome(buttonReply(0x1000)))
-        assertEquals(false, StickFrame.returningHome(buttonReply(0x2000)))
-        assertEquals(true, StickFrame.returningHome(buttonReply(0x2080)))
+        assertEquals(true, bit(buttonReply(0x0080), 0x80))
+        assertEquals(false, bit(buttonReply(0x0000), 0x80))
+        assertEquals(false, bit(buttonReply(0x1000), 0x80))
+        assertEquals(false, bit(buttonReply(0x2000), 0x80))
+        assertEquals(true, bit(buttonReply(0x2080), 0x80))
         assertEquals(SpeedMode.SPORT, StickFrame.flightMode(buttonReply(0x0080)))
         assertEquals(SpeedMode.CINE, StickFrame.flightMode(buttonReply(0x2080)))
         assertNull(StickFrame.flightMode(buttonReply(0x3080)))
-        assertEquals(true, StickFrame.returningHome(buttonReply(0x3080)))
+        assertEquals(true, bit(buttonReply(0x3080), 0x80))
     }
 
     @Test
     fun cameraModeIsPhotoVideoAndNotFnReturnOrFlightMode() {
-        assertEquals(true, StickFrame.cameraModeDown(buttonReply(0x0004)))
-        assertEquals(false, StickFrame.functionDown(buttonReply(0x0004)))
-        assertEquals(false, StickFrame.returningHome(buttonReply(0x0004)))
+        assertEquals(true, bit(buttonReply(0x0004), 0x04))
+        assertEquals(false, bit(buttonReply(0x0004), 0x02))
+        assertEquals(false, bit(buttonReply(0x0004), 0x80))
         assertEquals(SpeedMode.SPORT, StickFrame.flightMode(buttonReply(0x0004)))
-        assertEquals(true, StickFrame.cameraModeDown(buttonReply(0x2004)))
+        assertEquals(true, bit(buttonReply(0x2004), 0x04))
         assertEquals(SpeedMode.CINE, StickFrame.flightMode(buttonReply(0x2004)))
-        assertEquals(false, StickFrame.cameraModeDown(buttonReply(0x0002)))
-        assertEquals(false, StickFrame.cameraModeDown(buttonReply(0x0080)))
-        assertEquals(false, StickFrame.cameraModeDown(buttonReply(0x1000)))
-        assertEquals(false, StickFrame.cameraModeDown(buttonReply(0x0060)))
-        assertEquals(true, StickFrame.functionDown(buttonReply(0x0002)))
-        assertNull(StickFrame.cameraModeDown(StickFrame.reply(1024, 1024, 1024, 1024, 1024)))
+        assertEquals(false, bit(buttonReply(0x0002), 0x04))
+        assertEquals(false, bit(buttonReply(0x0080), 0x04))
+        assertEquals(false, bit(buttonReply(0x1000), 0x04))
+        assertEquals(false, bit(buttonReply(0x0060), 0x04))
+        assertEquals(true, bit(buttonReply(0x0002), 0x02))
+        assertNull(bit(StickFrame.reply(1024, 1024, 1024, 1024, 1024), 0x04))
     }
 
-    @Test
-    fun aHeldButtonFiresOnce() {
-        val edge = PressEdge()
-        assertEquals(false, edge.rising(false))
-        assertEquals(true, edge.rising(true))
-        assertEquals(false, edge.rising(true))
-        assertEquals(false, edge.rising(false))
-        assertEquals(true, edge.rising(true))
-    }
+    /** Whether a button is down, or null when the frame says nothing about buttons. */
+    private fun bit(frame: ByteArray, mask: Int): Boolean? = StickFrame.buttons(frame)?.let { it and mask != 0 }
 
     private fun buttonReply(bits: Int): ByteArray {
         val payload = ByteArray(45)

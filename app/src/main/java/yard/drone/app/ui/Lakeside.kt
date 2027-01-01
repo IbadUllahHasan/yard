@@ -2,6 +2,8 @@ package yard.drone.app.ui
 
 import androidx.compose.ui.graphics.Color
 import yard.drone.app.physics.HeightField
+import yard.drone.app.physics.Extent
+import yard.drone.app.physics.Obstacle
 import yard.drone.app.physics.ObstacleKind
 import kotlin.math.abs
 import kotlin.math.exp
@@ -24,7 +26,8 @@ private val GRASS_HIGH = Color(0xFF5F8748)
 private val SAND = Color(0xFFD8C79A)
 private val STONE = Color(0xFF9B9A92)
 private val BED = Color(0xFF5B6B52)
-private val DEEP = Color(0xFF2F6F92)
+private val DEEP = Color(0xFF1F5468)
+private val SHALLOW = Color(0xFF6E9A82)
 
 internal val lakesideWorld: BuiltWorld by lazy { Lakeside().build() }
 
@@ -38,8 +41,7 @@ private class Lakeside : Scenery(77) {
     fun build(): BuiltWorld {
         b.addHills(GRASS_LOW, Color(0xFF557B50))
         b.addTerrain(land, ::colorAt) { steep -> if (steep > 0.25f) Finish.ROCK else Finish.GRASS }
-        b.addSlab(b.ground, -260f, -120f, 260f, 260f, WATER_Y, DEEP, Finish.WATER)
-        chart()
+        b.addWater(land, -260f, -120f, 260f, 260f, 5f, SHALLOW, DEEP, 3f)
         jetty()
         bridge()
         cabin()
@@ -53,9 +55,9 @@ private class Lakeside : Scenery(77) {
             obstacles = b.obstacles,
             note = "A lake between wooded hills. Try flying under the bridge in the east.",
             chartFill = GRASS_LOW,
-            chartSky = Color(0xFFB7D4EA),
-            marks = marks + padMarks(),
             terrain = land,
+            water = b.water,
+            waterLevel = WATER_Y,
             tourRadius = 120f,
             tourHeight = 62f,
         )
@@ -110,25 +112,13 @@ private class Lakeside : Scenery(77) {
         return if (h < WATER_Y - 0.4f) BED else shore
     }
 
-    private fun chart() {
-        val size = 10f
-        for (i in -26 until 26) for (j in -26 until 26) {
-            val x = i * size
-            val z = j * size
-            val h = y(x + size / 2f, z + size / 2f)
-            if (h < WATER_Y) mark(x, z, x + size, z + size, DEEP)
-            else if (h > 7f) mark(x, z, x + size, z + size, blend(GRASS_LOW, Color(0xFF4A6E3C), smooth(7f, 30f, h)))
-        }
-    }
-
     private fun jetty() {
         val kind = ObstacleKind.JETTY
         val top = WATER_Y + 0.75f
         val from = 38f
         val to = 76f
         fun deck(x0: Float, z0: Float, x1: Float, z1: Float) {
-            b.addSolidBox(kind, x0, top - 0.14f, z0, x1, top, z1, WOOD)
-            mark(x0, z0, x1, z1, WOOD)
+            b.addSolidBox(kind, x0, top - 0.14f, z0, x1, top, z1, WOOD, Finish.PLANKS)
         }
         var z = from
         while (z < to) {
@@ -158,7 +148,6 @@ private class Lakeside : Scenery(77) {
         for (x in listOf(-10f, 8.6f)) {
             b.addSolidBox(kind, BRIDGE_X + x, WATER_Y - 4f, BRIDGE_Z - 2.2f, BRIDGE_X + x + 1.4f, DECK_Y - 0.6f, BRIDGE_Z + 2.2f, tint(stone, 0.86f))
         }
-        mark(x0, BRIDGE_Z - 2.6f, x1, BRIDGE_Z + 2.6f, stone)
     }
 
     private fun cabin() {
@@ -167,16 +156,15 @@ private class Lakeside : Scenery(77) {
         val y = y(x, z)
         val house = ObstacleKind.HOUSE
         val wood = Color(0xFF8A5F3C)
-        b.addSolidBox(house, x - 4.5f, y - 1.5f, z - 3.5f, x + 4.5f, y + 3f, z + 3.5f, wood, foot = 0.72f)
-        b.addGable(house, x - 5.2f, z - 4.2f, x + 5.2f, z + 4.2f, y + 2.85f, y + 5.9f, Color(0xFF4F6B4A), wood, 0.7f, ridgeNorth = false)
+        b.addSolidBox(house, x - 4.5f, y - 1.5f, z - 3.5f, x + 4.5f, y + 3f, z + 3.5f, wood, Finish.SIDING, foot = 0.72f)
+        b.addGable(house, x - 5.2f, z - 4.2f, x + 5.2f, z + 4.2f, y + 2.85f, y + 5.9f, Color(0xFF4F6B4A), wood, 0.7f, ridgeNorth = false, Finish.SIDING)
         b.addSolidBox(house, x + 2.2f, y + 3f, z - 1.8f, x + 3f, y + 6.6f, z - 1f, STONE)
         b.addSolidBox(house, x - 0.55f, y, z + 3.5f, x + 0.55f, y + 2.1f, z + 3.54f, Color(0xFF3E5B4A), Finish.PAINT)
         for (at in listOf(-2.8f, 2.8f)) {
             window(x + at, y + 1f, z + 3.5f, 1f)
             window(x + at, y + 1f, z - 3.5f, -1f)
         }
-        b.addSolidBox(house, x - 4.5f, y - 1f, z + 3.6f, x + 4.5f, y + 0.12f, z + 6f, WOOD)
-        mark(x - 4.5f, z - 3.5f, x + 4.5f, z + 3.5f, wood)
+        b.addSolidBox(house, x - 4.5f, y - 1f, z + 3.6f, x + 4.5f, y + 0.12f, z + 6f, WOOD, Finish.PLANKS)
     }
 
     private fun boats() {
@@ -203,12 +191,18 @@ private class Lakeside : Scenery(77) {
         b.addSolidBox(kind, x + 2.4f, WATER_Y - 0.1f, z - 0.55f, x + 3.4f, WATER_Y + 0.6f, z + 0.55f, TRIM, Finish.PAINT)
         b.addSolidBox(kind, x - 1.6f, WATER_Y + 0.65f, z - 0.7f, x + 0.4f, WATER_Y + 1.25f, z + 0.7f, Color(0xFF2E5E9E), Finish.PAINT)
         b.addSolidBox(kind, x + 0.6f, WATER_Y + 0.6f, z - 0.06f, x + 0.72f, WATER_Y + 8.2f, z + 0.06f, STEEL)
-        // The sail narrows toward the top, in steps that can be hit.
-        for (i in 0 until 6) {
-            val y0 = WATER_Y + 1.6f + i * 1.05f
-            b.addSolidBox(kind, x + 0.6f - 3.1f * (1f - i / 6.4f), y0, z - 0.03f, x + 0.6f, y0 + 1.05f, z + 0.03f, TRIM)
+        val mast = x + 0.6f
+        val foot = WATER_Y + 1.6f
+        for (way in listOf(-1f, 1f)) {
+            val cloth = listOf(Vec3(mast - 3.1f, foot, z), Vec3(mast, foot, z), Vec3(mast, foot + 6.5f, z))
+            b.push(b.solid, cloth, Vec3(0f, 0f, way), TRIM)
         }
-        marks += ChartMark.Disc(x, z, 2f, TRIM)
+        // What can be hit narrows toward the top in steps.
+        for (i in 0 until 6) {
+            val low = (foot + i * 1.05f).toDouble()
+            val wide = 3.1f * (1f - i / 6.4f)
+            b.obstacles += Obstacle.Block(kind, Extent((mast - wide).toDouble(), mast.toDouble(), z - 0.03, z + 0.03, low, low + 1.05))
+        }
     }
 
     private fun woods() {

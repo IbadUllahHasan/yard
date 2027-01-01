@@ -3,6 +3,7 @@ package yard.drone.app.ui
 import androidx.compose.ui.graphics.Color
 import yard.drone.app.sim.Gate
 import yard.drone.app.sim.LandingRun
+import yard.drone.app.sim.Lost
 import yard.drone.app.sim.Spot
 import kotlin.math.PI
 import kotlin.math.cos
@@ -82,53 +83,44 @@ internal fun targetFaces(target: Spot, next: Boolean, floorAt: (Float, Float) ->
     return faces
 }
 
-/** The drone without its propellers. It looks north, and its feet are at height 0. */
-internal fun droneFaces(): List<WorldFace> {
+/** Whoever a job searches for, standing at [at]: a hiker with an arm up, or someone on a raft. */
+internal fun lostFaces(what: Lost, at: Spot): List<WorldFace> {
     val b = WorldBuilder()
-    val faces = b.solid
-    val shell = Color(0xFFC3C8CC)
-    val dark = Color(0xFF3A4046)
-    b.addBox(faces, -0.045f, 0.045f, -0.10f, 0.045f, 0.105f, 0.10f, shell, Finish.PAINT)
-    b.addBox(faces, -0.035f, 0.105f, -0.085f, 0.035f, 0.118f, 0.05f, dark, Finish.PAINT)
-    // The camera under the nose.
-    b.addBox(faces, -0.025f, 0.035f, 0.10f, 0.025f, 0.08f, 0.135f, dark, Finish.PAINT)
-    b.addBox(faces, -0.012f, 0.046f, 0.135f, 0.012f, 0.07f, 0.14f, Color(0xFF101418), Finish.GLOSS)
-    for ((x, z) in MOTOR_SPOTS) {
-        val front = z > 0f
-        for (part in 0 until ARM_PARTS) {
-            val from = 0.2f + 0.8f * part / ARM_PARTS
-            val to = 0.2f + 0.8f * (part + 1) / ARM_PARTS
-            b.addBox(
-                faces,
-                minOf(x * from, x * to) - 0.008f, 0.072f, minOf(z * from, z * to) - 0.008f,
-                maxOf(x * from, x * to) + 0.008f, 0.09f, maxOf(z * from, z * to) + 0.008f,
-                shell, Finish.PAINT,
-            )
-        }
-        b.addBox(faces, x - 0.014f, 0.06f, z - 0.014f, x + 0.014f, PROP_HEIGHT - 0.004f, z + 0.014f, dark, Finish.PAINT)
-        b.addBox(faces, x - 0.007f, 0f, z - 0.007f, x + 0.007f, 0.06f, z + 0.007f, shell, Finish.PAINT)
-        val light = if (front) Color(0xFFFF3B30) else Color(0xFF35D65B)
-        b.addBox(faces, x - 0.01f, 0.05f, z - 0.018f, x + 0.01f, 0.06f, z + 0.018f, light, Finish.PAINT)
+    val skin = Color(0xFFD9A07A)
+    val red = Color(0xFFE0281E)
+    fun box(x0: Float, y0: Float, z0: Float, x1: Float, y1: Float, z1: Float, color: Color) =
+        b.addBox(b.solid, at.x + x0, at.y + y0, at.z + z0, at.x + x1, at.y + y1, at.z + z1, color, Finish.PAINT)
+    val floor = if (what == Lost.RAFT) 0.35f else 0f
+    if (what == Lost.RAFT) {
+        box(-1.5f, -0.2f, -1.1f, 1.5f, 0.35f, 1.1f, Color(0xFF3A4046))
+        for (side in listOf(-1.3f, 0.9f)) box(-1.7f, -0.2f, side, 1.7f, 0.6f, side + 0.4f, GoalOrange)
+        for (end in listOf(-1.7f, 1.3f)) box(end, -0.2f, -1.3f, end + 0.4f, 0.6f, 1.3f, GoalOrange)
     }
-    return faces
-}
-
-/** One propeller around the origin. */
-internal fun propFaces(): List<WorldFace> {
-    val b = WorldBuilder()
-    b.addBox(b.solid, -0.118f, 0f, -0.009f, 0.118f, 0.003f, 0.009f, Color(0xFF22272C), Finish.PAINT)
-    for (end in listOf(-1f, 1f)) {
-        val x0 = minOf(end * 0.1f, end * 0.118f)
-        b.addBox(b.solid, x0, 0.0005f, -0.0095f, x0 + 0.018f, 0.0035f, 0.0095f, GoalOrange, Finish.PAINT)
-    }
+    val trousers = Color(0xFF2B3A55)
+    for (leg in listOf(-0.2f, 0.03f)) box(leg, floor, -0.1f, leg + 0.17f, floor + 0.85f, 0.1f, trousers)
+    box(-0.27f, floor + 0.85f, -0.16f, 0.27f, floor + 1.5f, 0.16f, red)
+    box(-0.2f, floor + 0.9f, -0.36f, 0.2f, floor + 1.45f, -0.16f, Color(0xFFE8B02E))
+    box(-0.12f, floor + 1.53f, -0.12f, 0.12f, floor + 1.8f, 0.12f, skin)
+    box(-0.14f, floor + 1.72f, -0.14f, 0.14f, floor + 1.86f, 0.14f, red)
+    // One arm waves, the other hangs down.
+    box(0.27f, floor + 1.35f, -0.07f, 0.41f, floor + 2.05f, 0.07f, red)
+    box(-0.41f, floor + 0.85f, -0.07f, -0.27f, floor + 1.45f, 0.07f, red)
     return b.solid
 }
 
-/** Where the motors are: east and north of the middle while the drone looks north. */
-internal val MOTOR_SPOTS = listOf(-0.135f to 0.115f, 0.135f to 0.115f, -0.135f to -0.115f, 0.135f to -0.115f)
-internal const val PROP_HEIGHT = 0.115f
+/** The pilot's best race, larger than life so that it can be seen from far behind. */
+internal fun ghostFaces(drone: DroneModel): List<WorldFace> {
+    val still = Motors.flatMapIndexed { i, at ->
+        (drone.blades(i) + drone.hub).map { face -> face.copy(pts = face.pts.map { Vec3(it.x + at.x, it.y + at.y, it.z + at.z) }) }
+    }
+    return (drone.body + still).map { face ->
+        face.copy(pts = face.pts.map { Vec3(it.x * GHOST_SIZE, it.y * GHOST_SIZE, it.z * GHOST_SIZE) }, color = GhostBlue, finish = Finish.MATTE, colors = null)
+    }
+}
 
-private const val ARM_PARTS = 5
+private const val GHOST_SIZE = 2.6f
+private val GhostBlue = Color(0xFF35C8FF)
+
 private const val RING_SIDES = 28
 private const val TUBE_SIDES = 6
 private const val TARGET_SIDES = 24

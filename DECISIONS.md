@@ -18,7 +18,7 @@ Stick speed still lags by `tau_cmd`, and stick climb still lags by `tau_vz`. A p
 
 ## ATTI is not a remote switch position
 
-`SpeedMode` remains Sport, Normal, and Cine, because that is all the stick frame can say. `PhysicsMode.ATTI` is selected in the sidebar. While it is selected, remote and HUD mode changes do not reload the preset.
+`SpeedMode` remains Sport, Normal, and Cine, because that is all the stick frame can say. `PhysicsMode.ATTI` is selected in the settings. While it is selected, remote and HUD mode changes do not reload the preset.
 
 ## A flight starts and ends on the pad
 
@@ -88,6 +88,98 @@ A countdown would need another screen and another rule for false starts. The clo
 
 There are no recordings, which saves download size and licences. It is off whenever the flight is paused or out of sight.
 
+## Flight school is not a separate mode
+
+A mission sits beside the gate race and precision landing, and uses the same flight, picture and end card. Lessons are all open, because someone who can fly should not have to prove it, and only the jobs need stars.
+
+## A progress file instead of an account
+
+Yard has no internet access. A file can go wherever the pilot keeps things, and loading one never lowers a result.
+
+## Mirrors instead of ray tracing
+
+Filament has no ray tracing, and phones that could do it are few. Lakes and the sea are level, so a second picture from below the surface is exact, and only maps with water pay for it. Glass mirrors one picture taken over the pad. That is wrong up close and looks right from a drone.
+
+## Shadows that stand still are painted once
+
+The maps are light. What made them slow was drawing them up to six times for one picture: four times for the shadows and once for the water. Nearly everything that throws a shadow never moves, so its shadow is painted when the map loads. One dot of it covers up to 80 cm, which looks soft, so better phones still draw sharp ones close to the camera.
+
+## An even 30 before an uneven 45
+
+A slow phone gets every second picture of the screen, always at the same distance in time. That looks smoother than more pictures that come unevenly, and it leaves time for shadows and the water's mirror.
+
+## A second, light picture for slow phones
+
+An Oppo A5s drew 10 pictures a second where a Galaxy S23 Ultra drew 60. Drawing fewer dots alone would have left it blurred and still slow. The light picture does several times less for each dot, so it can stay sharp. It has no button of its own: Auto goes there when a phone lags, tries the way back once, and then stays.
+
+## A glow that nobody sees
+
+On Battery, 3.0 showed static on a Galaxy S23 Ultra. Only there, and in the lowest steps of Auto, was the glow off, and then Filament finishes the picture on another path that reads back from the screen while it draws ([a similar report](https://github.com/google/filament/issues/7794)). So a glow too faint to see stays on. With it the static was gone on that phone.
+
+## Rooms are drawn by the material
+
+Behind each pane the material works out a box of a room along the line of sight. It costs no triangles, and the lights in it can come on at sunset.
+
+## Automatic shots move the sticks
+
+They could move the camera along a perfect line. Going through the sticks keeps the wind and the drone's own lag in the film, and a pilot can take over at any moment. It costs up to a meter of accuracy, so the path keeps two meters from everything.
+
 ## Trees sway but their obstacles do not
 
 In the strongest wind a treetop moves by up to about 20 cm, about the drone's own radius.
+
+## A gamepad does not lock the screen
+
+The DJI remote takes over from the screen, because it repeats its sticks all the time and has its own mode switch. A gamepad only speaks when something moves, and it may lie on the table. So its sticks fly while they are pushed, and every button on the screen keeps working.
+
+## Yard does not say "works" for what nobody has flown
+
+A gamepad from a known maker "should work". The word "tested" waits for a report from a person who has flown with it.
+
+## The remote's shutter is guessed, and the lesson checks it
+
+The two button bytes of the DJI remote have bits that no maker has described. Others report the shutter on two of them, and Yard starts with that. A bit nobody has named counts as the return button. Yard once took any new bit for the shutter while the lesson asked for it. Then a curious press of the return button gave it the shutter's job, and the shutter did nothing. So now the same button has to answer three times in a row before Yard believes it. The shared report lists the bits it has seen.
+
+## Everything has one place
+
+The house button holds what belongs to the flight, and the settings hold only settings. The flying screen had a third way to start again, and the settings a fourth, and nobody knew which was which.
+
+## People are bumped, not hit
+
+A person is not an obstacle that ends a flight. The drone bounces off, they lean away and say something, and nobody is hurt. A simulator that lets people be hurt teaches the wrong thing, and one that ends the flight for it teaches nothing.
+
+## The remote's return button stops first
+
+On the real drone a short press brakes, and only holding it flies home. Yard does the same, and that is why the button cannot get another job for being held.
+
+## Landing asks for a hold
+
+One wrong tap must not end a flight, so both ways down fill a ring for most of a second. A question in the middle of the picture would cover what the pilot has to see.
+
+## The moon is where the camera can see it
+
+A real full moon stands high at midnight, but the drone's camera never looks above the horizon. So this one hangs low, and is twelve times as wide as the real one.
+
+## Traffic runs on rails
+
+Cars do not see the drone or each other. Their routes and starting times keep them apart, and that is the same on every phone and costs almost nothing.
+
+## People cannot be hit
+
+Flying into someone should not be part of a game, not even by accident. They step aside, and the pilot is told to give them room.
+
+## The daily challenge has no server
+
+Yard has no internet access, so there is no list of the best pilots. Everyone gets the same course from the date alone, and a shared picture does the comparing. Nothing stops somebody from changing the date.
+
+## Only the quickest race is kept as a ghost
+
+It is about 20 KB for each course, in the app's own folder. It is not part of the progress file, which is text that a person can read.
+
+## The daily challenge ends with a landing
+
+A race teaches speed. The hundred points at the end are for slowing down in time.
+
+## The drone looks like a small folding one, without a maker's name
+
+It has the proportions of the drone that Yard flies like, and is drawn 1.6 times as large so that it can be seen from behind. The shape is our own code, not a scan or a downloaded model, and it carries Yard's Y instead of a logo.

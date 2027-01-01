@@ -2,11 +2,12 @@ package yard.drone.app
 
 import android.content.Intent
 import android.hardware.usb.UsbManager
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,56 +15,52 @@ import androidx.activity.viewModels
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import yard.drone.app.input.PadReader
 import yard.drone.app.protocol.Axes
 import yard.drone.app.sim.SpeedMode
+import yard.drone.app.ui.CrashNote
 import yard.drone.app.ui.ScreenStay
+import yard.drone.app.ui.Vibration
 import yard.drone.app.ui.YardApp
 import yard.drone.app.ui.YardViewModel
-import yard.drone.app.usb.LaunchConnect
+import yard.drone.app.usb.ButtonChange
 import yard.drone.app.usb.LinkPhase
 import yard.drone.app.usb.RcLink
 
 class MainActivity : ComponentActivity() {
     private val model: YardViewModel by viewModels()
     private lateinit var link: RcLink
+    private lateinit var pads: PadReader
     private val handler = Handler(Looper.getMainLooper())
-    private val launchConnect = LaunchConnect()
     private val stay = ScreenStay.Hold()
-    private val connectOnce = Runnable {
-        if (!isDestroyed && launchConnect.ready(LaunchConnect.DELAY_MS)) link.connect()
-    }
     private val clearKeepScreen = Runnable { clearKeepScreenIfIdle() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashNote.listen(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            window.attributes.layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        }
         hideSystemBars()
+        val vibration = Vibration(this)
+        model.onBuzz = vibration::play
         link = RcLink(
             this,
             ::onLink,
             ::onRemoteMode,
-            ::onRemoteReturn,
-            ::onRemoteFunction,
-            ::onRemoteCameraMode,
+            onRemote = { model.controller.meet(it) },
+            onButton = ::onRemoteButton,
+            buttonNames = { model.controller.bitNames },
+            onCable = { model.controller.cable = it },
         )
         link.start()
+        pads = PadReader(this, model::onPad, ::onPadMove, model::onPadKey, ::onPadSide)
+        pads.start()
         setContent {
             YardApp(
                 model = model,
                 onConnect = { link.connect() },
-                onDisconnect = {
-                    link.stop()
-                    window.decorView.post {
-                        onLink(LinkPhase.NoDevice, Axes.center(), 0L)
-                    }
-                },
+                onDisconnect = { link.disconnect() },
             )
         }
-        handler.postDelayed(connectOnce, LaunchConnect.DELAY_MS)
         if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
             link.connect()
         }
@@ -81,20 +78,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean = pads.move(event) || super.dispatchGenericMotionEvent(event)
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!pads.key(event)) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN) holdPress()
+        return true
+    }
+
     override fun onStart() {
         super.onStart()
         model.onVisible()
+        link.show()
     }
 
     override fun onStop() {
         model.onHidden()
+        link.hide()
         super.onStop()
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(connectOnce)
+        model.onBuzz = {}
         handler.removeCallbacks(clearKeepScreen)
         if (::link.isInitialized) link.destroy()
+        if (::pads.isInitialized) pads.stop()
         super.onDestroy()
     }
 
@@ -115,20 +123,21 @@ class MainActivity : ComponentActivity() {
         if (stay.mode(next, now)) holdScreen(now)
     }
 
-    private fun onRemoteReturn(returning: Boolean) {
-        model.onRemoteReturn(returning)
+    private fun onRemoteButton(change: ButtonChange) {
+        model.onRemoteButton(change.code, change.down, change.bits)
+        if (change.down) holdPress()
+    }
+
+    /** A gamepad does not count as touching the screen, so it has to keep the phone awake here. */
+    private fun onPadMove(values: Map<Int, Float>): Boolean {
+        val took = model.onPadMove(values)
         val now = System.currentTimeMillis()
-        if (stay.returnHome(returning, now)) holdScreen(now)
+        if (stay.sticks(model.controller.axes, now)) holdScreen(now)
+        return took
     }
 
-    private fun onRemoteFunction() {
-        model.onRemoteFunction()
-        holdPress()
-    }
-
-    private fun onRemoteCameraMode() {
-        model.onRemoteCameraMode()
-        holdPress()
+    private fun onPadSide(code: Int) {
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) super.dispatchKeyEvent(KeyEvent(action, code))
     }
 
     private fun holdPress() {

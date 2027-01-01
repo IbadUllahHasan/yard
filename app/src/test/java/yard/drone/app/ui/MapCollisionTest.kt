@@ -27,18 +27,20 @@ class MapCollisionTest {
     fun everythingSolidThatIsDrawnCanBeHitExceptThePad() {
         for (map in FlightMap.entries) {
             val world = builtWorld(map)
-            for (face in world.solid) {
+            val grid = ObstacleGrid(world.obstacles)
+            for (face in world.solid + world.small) {
                 val x = face.pts.map { it.x }.average()
                 val y = face.pts.map { it.y }.average()
                 val z = face.pts.map { it.z }.average()
-                if (hypot(x, z) < 2.3 && y < 0.2) continue
-                val gap = world.obstacles.minOf { it.distance(x, z, y) }
+                // The pad, and paint on a street.
+                if (y < 0.2 && (hypot(x, z) < 2.3 || y > 0.0)) continue
+                val gap = grid.at(x, z).minOfOrNull { it.distance(x, z, y) } ?: 9.0
                 assertTrue("$map face at $x, $y, $z is $gap from anything solid", gap < 0.09)
             }
         }
-        // The water and the land are not in the lists. The simulator knows them from the terrain.
+        // The water and the land are not in the lists. The simulator knows them from the terrain, and buses only drive.
         assertEquals(
-            ObstacleKind.entries.toSet() - ObstacleKind.WATER - ObstacleKind.GROUND,
+            ObstacleKind.entries.toSet() - ObstacleKind.WATER - ObstacleKind.GROUND - ObstacleKind.BUS,
             FlightMap.entries.flatMap(::kinds).toSet(),
         )
     }

@@ -1,0 +1,53 @@
+// Lakes and the sea in the light picture for slow phones. It mirrors only the sky. See plain.mat, and
+// materials/README.md for how to rebuild it.
+material {
+    name : Pond,
+    shadingModel : unlit,
+    blending : opaque,
+    requires : [ color ],
+    parameters : [
+        // As in water.mat.
+        { type : float, name : blow },
+        { type : float4, name : drift, precision : high },
+        { type : sampler2d, name : grain },
+        { type : float3, name : sun },
+        // How bright the glitter is, as on the screen.
+        { type : float3, name : glitter },
+        // How bright the water is lit, as a share of its color.
+        { type : float3, name : lit },
+        // The sky straight up, and at the horizon on the side of the sun and across from it, as on the screen.
+        { type : float3, name : zenith },
+        { type : float3, name : hazeNear },
+        { type : float3, name : hazeFar },
+        { type : float3, name : haze }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec2 at = getUserWorldPosition().xz;
+        highp vec3 off = getWorldPosition() - getWorldCameraPosition();
+        float away = length(off);
+        vec3 toEye = -off / away;
+        // One lap of the picture is 16 ripples.
+        vec2 fall = texture(materialParams_grain, (at * 0.23 + materialParams.drift.xy) * 0.0625).gb - 0.5;
+        fall += texture(materialParams_grain, (at.yx * 0.71 + materialParams.drift.wz) * 0.0625).gb - 0.5;
+        fall *= 0.074 + 0.216 * materialParams.blow;
+        vec3 up = normalize(vec3(-fall.x, 1.0, -fall.y));
+        float miss = 1.0 - max(dot(up, toEye), 0.02);
+        float shine = 0.03 + 0.97 * miss * miss * miss * miss * miss;
+        vec3 bounce = reflect(-toEye, up);
+        vec2 sunward = normalize(materialParams.sun.xz);
+        float side = 0.5 + 0.5 * dot(bounce.xz, sunward);
+        vec3 low = mix(materialParams.hazeFar, materialParams.hazeNear, side * side);
+        vec3 seen = mix(low, materialParams.zenith, sqrt(clamp(bounce.y, 0.0, 1.0)));
+        float glint = max(dot(bounce, materialParams.sun), 0.0);
+        glint *= glint; glint *= glint; glint *= glint; glint *= glint; glint *= glint; glint *= glint; glint *= glint; glint *= glint; glint *= glint;
+        vec3 color = mix(getColor().rgb * materialParams.lit, seen, shine) + materialParams.glitter * glint;
+        float thick = min(1.0 - exp(-materialParams.haze.x * max(away - materialParams.haze.y, 0.0)), materialParams.haze.z);
+        float view = 0.5 + 0.5 * dot(off.xz, sunward) / away;
+        color = mix(color, mix(materialParams.hazeFar, materialParams.hazeNear, view * view), thick);
+        material.baseColor = vec4(min(color, 1.0), 1.0);
+    }
+}

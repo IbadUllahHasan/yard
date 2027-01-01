@@ -76,20 +76,6 @@ class ScreenStayTest {
     }
 
     @Test
-    fun aRepeatedReturnIsNotInputAndAChangeIs() {
-        val hold = ScreenStay.Hold()
-        assertFalse(hold.returnHome(false, nowMs = 1_000L))
-        assertFalse(hold.returnHome(false, nowMs = 2_000L))
-        assertFalse(hold.awake(nowMs = 2_000L, timeoutMs = 60_000L))
-        assertTrue(hold.returnHome(true, nowMs = 3_000L))
-        assertTrue(hold.awake(nowMs = 62_999L, timeoutMs = 60_000L))
-        assertFalse(hold.returnHome(true, nowMs = 4_000L))
-        assertFalse(hold.awake(nowMs = 63_000L, timeoutMs = 60_000L))
-        assertTrue(hold.returnHome(false, nowMs = 70_000L))
-        assertTrue(hold.awake(nowMs = 70_000L, timeoutMs = 60_000L))
-    }
-
-    @Test
     fun aPressStartsAWindow() {
         val hold = ScreenStay.Hold()
         hold.press(nowMs = 10_000L)
@@ -102,11 +88,9 @@ class ScreenStayTest {
         val hold = ScreenStay.Hold()
         hold.sticks(moved(), nowMs = 1_000L)
         hold.mode(SpeedMode.NORMAL, nowMs = 1_000L)
-        hold.returnHome(false, nowMs = 1_000L)
         hold.clear()
         assertFalse(hold.awake(nowMs = 1_000L, timeoutMs = 60_000L))
         assertFalse(hold.mode(SpeedMode.NORMAL, nowMs = 2_000L))
-        assertFalse(hold.returnHome(false, nowMs = 2_000L))
         assertFalse(hold.awake(nowMs = 2_000L, timeoutMs = 60_000L))
     }
 

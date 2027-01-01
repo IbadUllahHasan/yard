@@ -1,45 +1,46 @@
 package yard.drone.app.ui
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import android.view.SurfaceView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.google.android.filament.Camera
-import com.google.android.filament.ColorGrading
 import com.google.android.filament.Engine
-import com.google.android.filament.EntityManager
 import com.google.android.filament.Filament
-import com.google.android.filament.IndexBuffer
-import com.google.android.filament.IndirectLight
-import com.google.android.filament.LightManager
-import com.google.android.filament.Material
-import com.google.android.filament.RenderableManager
 import com.google.android.filament.Renderer
-import com.google.android.filament.Skybox
 import com.google.android.filament.SwapChain
-import com.google.android.filament.Texture
-import com.google.android.filament.ToneMapper
-import com.google.android.filament.VertexBuffer
-import com.google.android.filament.View
+import com.google.android.filament.SwapChainFlags
 import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
-import yard.drone.app.sim.Activity
-import yard.drone.app.sim.AircraftState
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import yard.drone.app.sim.Activity
+import yard.drone.app.sim.AircraftState
+import yard.drone.app.sim.Gate
+import yard.drone.app.sim.Lost
+import yard.drone.app.sim.Spot
+import yard.drone.app.sim.Step
 
 /** The camera in the scene's axes: x east, y up, z south. */
 internal class CameraAxes(val eye: DoubleArray, val ahead: DoubleArray, val up: DoubleArray)
@@ -90,161 +91,102 @@ internal fun placeOnCraft(craft: AircraftState, part: Vec3 = Vec3(0f, 0f, 0f), s
 }
 
 /**
- * Draws the flight picture with the graphics chip, on a surface that lies under the readouts.
+ * Shows the flight picture on a surface that lies under the readouts, and keeps an eye on how fast it goes.
  * All calls come from the main thread. [destroy] has to be called at the end.
  */
-internal class FlightScene private constructor(context: Context, private val engine: Engine) {
+internal class FlightScene private constructor(context: Context, private val engine: Engine, private val starts: PictureStarts) {
     val surface = SurfaceView(context)
-
-    private val renderer: Renderer = engine.createRenderer()
-    private val scene = engine.createScene()
-    private val view: View = engine.createView()
-    private val cameraEntity = EntityManager.get().create()
-    private val camera: Camera = engine.createCamera(cameraEntity)
-    private val sun = EntityManager.get().create()
-    private val material: Material
-    private val materialInstance get() = material.defaultInstance
-    private val grading: ColorGrading
-    private val reflection: Texture
-    private val light: IndirectLight
-    private var skyTexture: Texture? = null
-    private var skybox: Skybox? = null
+    val painter = ScenePainter(engine) { name ->
+        val bytes = context.assets.open(name).use { it.readBytes() }
+        ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).apply { flip() }
+    }
     private var swapChain: SwapChain? = null
+    private var window: Surface? = null
+
+    /** Whether the graphics chip smooths the edges itself. The light picture has nothing else for that. */
+    private var smoothEdges = false
     private val uiHelper = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
-
-    private class Placed(val entity: Int, val vertices: VertexBuffer, val indices: IndexBuffer)
-
-    private var placed: List<Placed> = emptyList()
-
-    /** Each goal twice: as the next one, and as one that comes later. */
-    private var goals: List<Pair<Placed, Placed>> = emptyList()
-    private var goalsUp: List<Placed> = emptyList()
-    private var body: Placed? = null
-    private var props: List<Placed> = emptyList()
-    private var spin = 0f
     private var graphics: Graphics? = null
 
-    /** Whether the sun's shadows are set up for High. Null before there is a sun. */
-    private var sunFor: Boolean? = null
-    private val auto = AutoSharpness()
+    /** For the speed test, whatever the pilot has chosen. */
+    private var forced: Sharpness? = null
+
+    /** Counted before this start, so 2 means that the last one failed. */
+    private val gentle = starts.failed > 1
+    private var drawn = 0
+
+    /** Where Auto and High were the last time, so that they do not start with a struggle. */
+    private val memory = context.getSharedPreferences("picture", Context.MODE_PRIVATE)
+    private val auto = AutoSharpness(AutoSharpness.STEPS, if (gentle) AutoSharpness.STEPS.lastIndex else memory.getInt(AUTO_STEP, 0))
+    private val high = AutoSharpness(AutoSharpness.HIGH_STEPS, if (gentle) AutoSharpness.HIGH_STEPS.lastIndex else memory.getInt(HIGH_STEP, 0))
+
+    /** How the picture is drawn now. */
+    var now by mutableStateOf(auto.now)
+        private set
+
+    /** The map that is on the screen, or null before the first one, and the air that it lies in. */
+    var shownMap by mutableStateOf<FlightMap?>(null)
+    var shownAir by mutableStateOf<Pair<Daylight, Weather>?>(null)
+    val veil = Veil()
+
+    /** Counts what has been put on the screen. */
+    var changes by mutableIntStateOf(0)
+
+    /** Hears how many milliseconds went by between two pictures. */
+    var onPicture: ((Float) -> Unit)? = null
+    private var bufferWidth = 0
+    private var bufferHeight = 0
+    private var wantedSize = PictureSize(0, 0)
     private var lastNanos = 0L
     private var firstNanos = 0L
+    private var filmChain: SwapChain? = null
+    private var filmSize = PictureSize(0, 0)
+    private var filmedNanos = 0L
+    private var wanted: ((ByteBuffer, PictureSize) -> Unit)? = null
+    private var pictureWidth = 0
+    private val mainThread = Handler(Looper.getMainLooper())
 
     init {
-        val asset = context.assets.open("world.filamat").use { it.readBytes() }
-        val code = ByteBuffer.allocateDirect(asset.size).order(ByteOrder.nativeOrder()).put(asset)
-        code.flip()
-        material = Material.Builder().payload(code, code.remaining()).build(engine)
-        grading = ColorGrading.Builder()
-            .toneMapper(ToneMapper.PBRNeutralToneMapper())
-            .build(engine)
-        reflection = reflectionTexture()
-        light = IndirectLight.Builder()
-            .reflections(reflection)
-            // Sky light from above and a little green from the grass below.
-            .irradiance(2, AMBIENT)
-            .intensity(AMBIENT_LUX)
-            .build(engine)
-        scene.indirectLight = light
-        scene.addEntity(sun)
-
-        view.scene = scene
-        view.camera = camera
-        view.colorGrading = grading
-        view.fogOptions = View.FogOptions().apply {
-            enabled = true
-            distance = 60f
-            density = 0.0011f
-            heightFalloff = 0.004f
-            maximumOpacity = 0.85f
-            cutOffDistance = 5_000f
-            color = FloatArray(3) { linear(Sky.HORIZON[it]) }
-        }
-        renderer.clearOptions = Renderer.ClearOptions().apply {
-            clear = true
-            // What shows for the moment before the first map is ready.
-            clearColor = DoubleArray(4) { if (it < 3) linear(Sky.HORIZON[it]).toDouble() else 1.0 }
-        }
-
         uiHelper.renderCallback = object : UiHelper.RendererCallback {
             override fun onNativeWindowChanged(surface: Surface) {
-                swapChain?.let { engine.destroySwapChain(it) }
-                swapChain = engine.createSwapChain(surface, uiHelper.swapChainFlags)
+                window = surface
+                openChain()
             }
 
             override fun onDetachedFromSurface() {
                 swapChain?.let { engine.destroySwapChain(it) }
                 swapChain = null
+                window = null
+                // Leaving early is not a failure.
+                starts.worked()
                 // The surface goes away when this returns, so nothing may still be drawing on it.
                 engine.flushAndWait()
             }
 
-            override fun onResized(width: Int, height: Int) = Unit
+            override fun onResized(width: Int, height: Int) {
+                bufferWidth = width
+                bufferHeight = height
+            }
         }
         uiHelper.attachTo(surface)
+        // The light picture stays until it has proved to be smooth, also at the next start.
+        if (gentle) memory.edit().putInt(AUTO_STEP, auto.step).putInt(HIGH_STEP, high.step).apply()
         select(Graphics.AUTO)
     }
 
-    val hasSky: Boolean get() = skybox != null
-
-    fun showSky(pixels: ByteBuffer) {
-        val texture = Texture.Builder()
-            .width(SKY_SIZE).height(SKY_SIZE).levels(1)
-            .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
-            .format(Texture.InternalFormat.SRGB8_A8)
-            .build(engine)
-        upload(texture, SKY_SIZE, pixels)
-        skyTexture = texture
-        skybox = Skybox.Builder().environment(texture).build(engine)
-        scene.skybox = skybox
+    private fun openChain() {
+        swapChain?.let {
+            engine.destroySwapChain(it)
+            // The old one has to let go of the window first.
+            engine.flushAndWait()
+        }
+        // A picture with smooth edges cannot be copied into a video.
+        smoothEdges = now.plain && filmChain == null && SwapChain.isMSAASwapChainSupported(engine, 4)
+        swapChain = window?.let { engine.createSwapChain(it, uiHelper.swapChainFlags or if (smoothEdges) SwapChainFlags.CONFIG_MSAA_4_SAMPLES else 0L) }
     }
 
-    fun show(parts: List<MeshPart>) {
-        placed.forEach(::remove)
-        placed = parts.map { place(it).also(::add) }
-    }
-
-    /** Hands over the gates or targets of a challenge. [markGoal] says which of them are up. */
-    fun showGoals(parts: List<Pair<MeshPart, MeshPart>>) {
-        for ((next, later) in goals) {
-            remove(next)
-            remove(later)
-        }
-        goalsUp = emptyList()
-        goals = parts.map { (next, later) -> place(next) to place(later) }
-    }
-
-    /** The goal at [next] is bright, the ones after it are plain, and the ones before it are gone. */
-    fun markGoal(next: Int) {
-        for (goal in goalsUp) scene.removeEntity(goal.entity)
-        goalsUp = goals.drop(next).mapIndexed { i, (bright, plain) -> if (i == 0) bright else plain }
-        goalsUp.forEach(::add)
-    }
-
-    private fun showDrone(craft: AircraftState?, propSpeed: Float, seconds: Float) {
-        if (craft == null) {
-            body?.let { scene.removeEntity(it.entity) }
-            for (prop in props) scene.removeEntity(prop.entity)
-            return
-        }
-        val drone = body ?: place(meshOf(droneFaces(), castsShadow = true)).also { body = it }
-        if (props.isEmpty()) props = MOTOR_SPOTS.map { place(meshOf(propFaces(), castsShadow = false)) }
-        if (!scene.hasEntity(drone.entity)) {
-            add(drone)
-            props.forEach(::add)
-        }
-        spin = (spin + propSpeed * SPIN_PER_SECOND * seconds) % (2f * Math.PI.toFloat())
-        val transforms = engine.transformManager
-        transforms.setTransform(transforms.getInstance(drone.entity), placeOnCraft(craft))
-        for ((i, prop) in props.withIndex()) {
-            val (x, z) = MOTOR_SPOTS[i]
-            // Neighbours turn opposite ways.
-            val turn = if (i == 0 || i == 3) spin else -spin
-            transforms.setTransform(
-                transforms.getInstance(prop.entity),
-                placeOnCraft(craft, Vec3(x, PROP_HEIGHT, z), turn + i),
-            )
-        }
+    private fun fitEdges() {
+        if (window != null && smoothEdges != (now.plain && filmChain == null && SwapChain.isMSAASwapChainSupported(engine, 4))) openChain()
     }
 
     fun select(next: Graphics) {
@@ -253,48 +195,38 @@ internal class FlightScene private constructor(context: Context, private val eng
         apply()
     }
 
-    private fun apply() {
-        val high = graphics == Graphics.HIGH
-        val ask = when (graphics) {
-            Graphics.HIGH -> Sharpness(1f, shadows = true)
-            Graphics.BATTERY -> Sharpness(BATTERY_SCALE, shadows = false)
-            else -> auto.now
-        }
-        view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
-            enabled = ask.scale < 1f
-            homogeneousScaling = true
-            minScale = ask.scale
-            maxScale = ask.scale
-            quality = View.QualityLevel.LOW
-        }
-        view.setShadowingEnabled(ask.shadows)
-        view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = high }
-        if (sunFor != high) placeSun(high)
+    /** Null goes back to what the pilot has chosen. */
+    fun force(next: Sharpness?) {
+        if (next == forced) return
+        forced = next
+        apply()
     }
 
-    private fun placeSun(high: Boolean) {
-        engine.lightManager.destroy(sun)
-        LightManager.Builder(LightManager.Type.DIRECTIONAL)
-            .color(1f, 0.95f, 0.86f)
-            .intensity(SUN_LUX)
-            .direction(Sky.SUN_WAY[0], Sky.SUN_WAY[1], Sky.SUN_WAY[2])
-            .castShadows(true)
-            .shadowOptions(
-                LightManager.ShadowOptions().apply {
-                    mapSize = if (high) 2048 else 1024
-                    shadowCascades = if (high) 3 else 2
-                    shadowFar = if (high) 160f else 90f
-                    stable = true
-                },
-            )
-            .build(engine, sun)
-        sunFor = high
+    private fun apply() {
+        now = forced ?: when (graphics) {
+            Graphics.HIGH -> high.now
+            Graphics.BATTERY -> BATTERY_PICTURE
+            else -> auto.now
+        }
+        painter.use(now)
+        fitEdges()
+        lastNanos = 0L
+    }
+
+    /** Lets Auto and High find the picture that this phone can keep up with. */
+    private fun watch(gapMs: Float) {
+        if (forced != null || graphics == Graphics.BATTERY) return
+        val (keeper, name) = if (graphics == Graphics.HIGH) high to HIGH_STEP else auto to AUTO_STEP
+        if (!keeper.frame(gapMs)) return
+        memory.edit().putInt(name, keeper.step).apply()
+        apply()
     }
 
     /**
-     * Draws one picture. [pictureWidth] is how much of the surface, from the left, the open settings
-     * leave free. [windTowardDeg] is a compass direction. [drone] is where to draw the drone, or null when
-     * [eye] is its own camera, and [propSpeed] is 1 in a hover.
+     * Draws one picture. [pictureWidth] is how much of the surface, from the left, it takes. [windTowardDeg] is a compass direction. [drone] is where to draw the drone, or null when
+     * [eye] is its own camera, and [propSpeed] is 1 in a hover. From high above, haze would hide the map.
+     * [held] stops the propellers where they are.
+     * [into] is the part of the surface to draw on, in its pixels, or null for all that is free.
      */
     fun draw(
         frameNanos: Long,
@@ -304,206 +236,253 @@ internal class FlightScene private constructor(context: Context, private val eng
         windTowardDeg: Float,
         drone: AircraftState? = null,
         propSpeed: Float = 0f,
+        hazy: Boolean = true,
+        zoom: Float = 1f,
+        filming: Boolean = false,
+        life: List<Pose> = emptyList(),
+        ghost: AircraftState? = null,
+        into: Rect? = null,
+        held: Boolean = false,
     ) {
         val chain = swapChain ?: return
         if (!uiHelper.isReadyToRender) return
         val gapMs = (frameNanos - lastNanos) / 1_000_000f
-        if (gapMs < if (graphics == Graphics.BATTERY) BATTERY_GAP_MS else GAP_MS) return
-        val width = pictureWidth.coerceIn(1, max(1, surface.width))
-        val height = surface.height
-        if (height < 1) return
+        if (gapMs < if (now.fps <= 30) SLOW_GAP_MS else GAP_MS) return
+        if (surface.width < 1 || surface.height < 1 || bufferHeight < 1) return
+        val size = drawnSize(surface.width, surface.height, if (now.plain) now.scale else 1f)
+        if (size != wantedSize) {
+            wantedSize = size
+            uiHelper.setDesiredSize(size.width, size.height)
+        }
+        // The screen may still have its old size, so what counts is what is there now.
+        val across = bufferWidth.toFloat() / surface.width
+        val down = bufferHeight.toFloat() / surface.height
+        val width = if (into != null) (into.width * across).toInt().coerceAtLeast(1) else (pictureWidth * across).toInt().coerceIn(1, bufferWidth)
+        val height = if (into != null) (into.height * down).toInt().coerceAtLeast(1) else bufferHeight
+        val left = into?.let { (it.left * across).toInt() } ?: 0
+        val bottom = into?.let { bufferHeight - (it.top * down).toInt() - height } ?: 0
         if (firstNanos == 0L) firstNanos = frameNanos
-        view.viewport = Viewport(0, 0, width, height)
-        camera.setProjection(
-            CAMERA_FOV_H_DEGREES, width.toDouble() / height, NEAR, FAR, Camera.Fov.HORIZONTAL,
-        )
-        val at = cameraAxes(eye)
-        showDrone(drone.takeIf { placed.isNotEmpty() }, propSpeed, (gapMs / 1000f).coerceIn(0f, 0.1f))
-        camera.lookAt(
-            at.eye[0], at.eye[1], at.eye[2],
-            at.eye[0] + at.ahead[0], at.eye[1] + at.ahead[1], at.eye[2] + at.ahead[2],
-            at.up[0], at.up[1], at.up[2],
-        )
-        val toward = Math.toRadians(windTowardDeg.toDouble())
-        materialInstance.setParameter(
-            "wind",
-            sin(toward).toFloat() * windSpeed / 10f,
-            -cos(toward).toFloat() * windSpeed / 10f,
-            // Starts over long before a phone's arithmetic gets coarse.
-            ((frameNanos - firstNanos) / 1_000_000L % 600_000L) / 1000f,
-            0f,
-        )
-        // False means the graphics chip is still busy with earlier pictures, so this one counts as late.
-        if (!renderer.beginFrame(chain, frameNanos)) return
-        renderer.render(view)
-        renderer.endFrame()
-        if (graphics == Graphics.AUTO && lastNanos != 0L && auto.frame(gapMs)) apply()
+        val shot = Shot(eye, width, height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life, ghost, left, bottom, held)
+        this.pictureWidth = pictureWidth.coerceIn(1, surface.width)
+        // Starts over long before a phone's arithmetic gets coarse.
+        val clock = ((frameNanos - firstNanos) / 1_000_000L % 600_000L) / 1000f
+        // A picture that the graphics chip had no time for counts as late.
+        if (!painter.draw(chain, frameNanos, shot, (gapMs / 1000f).coerceIn(0f, 0.1f), clock)) return
+        if (filming) filmFrame(frameNanos, width, height)
+        painter.renderer.endFrame()
+        if (++drawn == ENOUGH_PICTURES) starts.worked()
+        wanted?.let { done ->
+            wanted = null
+            val size = photoSize(width, height)
+            painter.still(size, { mainThread.post(it) }) { pixels -> done(pixels, size) }
+            // The photo takes a moment, which says nothing about how fast the phone is.
+            lastNanos = 0L
+            return
+        }
+        val first = lastNanos == 0L
         lastNanos = frameNanos
+        if (first) return
+        onPicture?.invoke(gapMs)
+        // A small picture is quick to draw, which says nothing about a large one.
+        if (into == null) watch(gapMs)
+    }
+
+    /** The next picture, once more and larger. It has nothing on it that lies over the flight picture. */
+    fun photograph(done: (ByteBuffer, PictureSize) -> Unit) {
+        wanted = done
+    }
+
+    /** What the pilot sees of the flight picture now, in pixels, or null before there is one. */
+    fun pictureSize(): PictureSize? = if (swapChain == null || pictureWidth == 0) null else PictureSize(pictureWidth, surface.height)
+
+    /** From now on, [draw] copies its pictures onto this surface too. Null stops that, and lets go of the last one. */
+    fun film(into: Surface?, size: PictureSize?) {
+        filmChain?.let {
+            engine.destroySwapChain(it)
+            engine.flushAndWait()
+        }
+        filmChain = into?.let { engine.createSwapChain(it) }
+        filmSize = size ?: filmSize
+        filmedNanos = 0L
+        fitEdges()
+    }
+
+    private fun filmFrame(nanos: Long, width: Int, height: Int) {
+        val chain = filmChain ?: return
+        // A hair early still counts, or a screen of 60 Hz would give 20 pictures a second.
+        if (nanos - filmedNanos < 1_000_000_000L / Film.FRAMES - 4_000_000L) return
+        filmedNanos = nanos
+        val (left, top, w, h) = middleOf(width, height, filmSize)
+        painter.renderer.copyFrame(
+            chain, Viewport(0, 0, filmSize.width, filmSize.height), Viewport(left, top, w, h), Renderer.MIRROR_FRAME_FLAG_COMMIT,
+        )
     }
 
     fun destroy() {
+        film(null, null)
         uiHelper.detach()
-        clear()
-        skybox?.let { engine.destroySkybox(it) }
-        skyTexture?.let { engine.destroyTexture(it) }
-        engine.destroyIndirectLight(light)
-        engine.destroyTexture(reflection)
-        engine.destroyColorGrading(grading)
-        engine.destroyEntity(sun)
-        engine.destroyRenderer(renderer)
-        engine.destroyView(view)
-        engine.destroyScene(scene)
-        engine.destroyCameraComponent(cameraEntity)
-        engine.destroyMaterial(material)
-        EntityManager.get().destroy(sun)
-        EntityManager.get().destroy(cameraEntity)
+        painter.destroy()
         engine.destroy()
     }
 
-    private fun clear() {
-        showGoals(emptyList())
-        placed.forEach(::remove)
-        placed = emptyList()
-        body?.let(::remove)
-        body = null
-        props.forEach(::remove)
-        props = emptyList()
-    }
-
-    private fun add(part: Placed) = scene.addEntity(part.entity)
-
-    private fun remove(part: Placed) {
-        scene.removeEntity(part.entity)
-        engine.destroyEntity(part.entity)
-        engine.destroyVertexBuffer(part.vertices)
-        engine.destroyIndexBuffer(part.indices)
-        EntityManager.get().destroy(part.entity)
-    }
-
-    private fun place(part: MeshPart): Placed {
-        val vertices = VertexBuffer.Builder()
-            .bufferCount(1)
-            .vertexCount(part.vertexCount)
-            .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, VERTEX_BYTES)
-            .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.SHORT4, 12, VERTEX_BYTES)
-            .normalized(VertexBuffer.VertexAttribute.TANGENTS)
-            .attribute(VertexBuffer.VertexAttribute.COLOR, 0, VertexBuffer.AttributeType.UBYTE4, 20, VERTEX_BYTES)
-            .normalized(VertexBuffer.VertexAttribute.COLOR)
-            .attribute(VertexBuffer.VertexAttribute.CUSTOM0, 0, VertexBuffer.AttributeType.UBYTE4, 24, VERTEX_BYTES)
-            .normalized(VertexBuffer.VertexAttribute.CUSTOM0)
-            .build(engine)
-        vertices.setBufferAt(engine, 0, part.vertices)
-        val indices = IndexBuffer.Builder()
-            .indexCount(part.indexCount)
-            .bufferType(IndexBuffer.Builder.IndexType.USHORT)
-            .build(engine)
-        indices.setBuffer(engine, part.indices)
-        val entity = EntityManager.get().create()
-        RenderableManager.Builder(1)
-            .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vertices, indices)
-            .material(0, materialInstance)
-            .boundingBox(com.google.android.filament.Box(part.center, part.half))
-            .castShadows(part.castsShadow)
-            .receiveShadows(true)
-            .build(engine, entity)
-        engine.transformManager.create(entity)
-        return Placed(entity, vertices, indices)
-    }
-
-    private fun reflectionTexture(): Texture {
-        val texture = Texture.Builder()
-            .width(REFLECTION_SIZE).height(REFLECTION_SIZE).levels(REFLECTION_LEVELS)
-            .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
-            .format(Texture.InternalFormat.SRGB8_A8)
-            .usage(Texture.Usage.DEFAULT or Texture.Usage.GEN_MIPMAPPABLE)
-            .build(engine)
-        upload(texture, REFLECTION_SIZE, Sky.reflection(REFLECTION_SIZE))
-        // Rougher surfaces mirror a smaller, more washed out copy.
-        texture.generateMipmaps(engine)
-        return texture
-    }
-
-    private fun upload(texture: Texture, size: Int, pixels: ByteBuffer) = texture.setImage(
-        engine, 0, 0, 0, 0, size, size, 6,
-        Texture.PixelBufferDescriptor(pixels, Texture.Format.RGBA, Texture.Type.UBYTE),
-    )
-
     companion object {
-        const val SKY_SIZE = 512
-        private const val REFLECTION_SIZE = 32
-        private const val REFLECTION_LEVELS = 6
-        private const val SUN_LUX = 95_000f
-        private const val AMBIENT_LUX = 34_000f
-        private const val NEAR = 0.1
-        private const val FAR = 2_500.0
-        /** Radians. Far slower than real propellers, which would only flicker on a screen. */
-        private const val SPIN_PER_SECOND = 38f
-        private const val BATTERY_SCALE = 0.7f
+        // The number goes up when the steps change, because then the old ones mean something else.
+        private const val AUTO_STEP = "auto_step_2"
+        private const val HIGH_STEP = "high_step_1"
 
         /**
          * Draws every time on a screen of 60 or 90 Hz, and every other time on one of 120.
-         * Battery makes it 30 a second on all of them.
+         * The slower ones make it 30 a second on all of them.
          */
         private const val GAP_MS = 10f
-        private const val BATTERY_GAP_MS = 30f
+        private const val SLOW_GAP_MS = 30f
 
-        /** Evenly from all sides, then the share that depends on height, then north-south and east-west. */
-        private val AMBIENT = floatArrayOf(
-            0.60f, 0.66f, 0.66f,
-            0.16f, 0.22f, 0.32f,
-            0f, 0f, 0f,
-            0f, 0f, 0f,
-        )
+        /** By then the driver has met every kind of surface there is on the map. */
+        private const val ENOUGH_PICTURES = 90
 
-        /** Null when the phone has no graphics driver this can use. */
+        /** Null when the phone has no graphics driver this can use, or one that has closed Yard twice. */
         fun create(context: Context): FlightScene? {
+            val starts = PictureStarts.of(context)
+            if (starts.off) return null
+            starts.begin()
             Filament.init()
             val engine = try {
                 Engine.Builder().backend(Engine.Backend.OPENGL).build()
             } catch (_: IllegalStateException) {
+                starts.worked()
                 return null
             }
-            return FlightScene(context, engine)
+            return FlightScene(context, engine, starts)
         }
-
-        private fun linear(value: Float): Float = Math.pow(value.toDouble(), 2.2).toFloat()
     }
 }
 
 /** The flight picture for as long as the screen is up. Maps and the sky are worked out off the main thread. */
 @Composable
-internal fun rememberFlightScene(map: FlightMap, graphics: Graphics, activity: Activity, nextGoal: Int): FlightScene? {
+internal fun rememberFlightScene(map: FlightMap, light: Daylight, weather: Weather, graphics: Graphics, course: Course, activity: Activity, mission: Mission, nextGoal: Int): FlightScene? {
     val context = LocalContext.current
     val scene = remember { FlightScene.create(context) }
     val goal by rememberUpdatedState(nextGoal)
     DisposableEffect(scene) { onDispose { scene?.destroy() } }
-    LaunchedEffect(scene, map) {
+    var sky by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(scene, light, weather) {
         if (scene == null) return@LaunchedEffect
-        // Both at once, so that a map never shows under a black sky.
-        val sky = if (scene.hasSky) null else async(Dispatchers.Default) { Sky.picture(FlightScene.SKY_SIZE) }
-        val parts = withContext(Dispatchers.Default) { meshParts(builtWorld(map)) }
-        sky?.await()?.let(scene::showSky)
-        scene.show(parts)
+        val air = airOf(light, weather)
+        val (picture, reflection) = withContext(Dispatchers.Default) {
+            val large = async { Sky.picture(ScenePainter.SKY_SIZE, air) }
+            Sky.picture(ScenePainter.REFLECTION_SIZE, air) to large.await()
+        }.let { (small, large) -> large to small }
+        scene.veil.close()
+        scene.painter.showSky(air, picture, reflection)
+        scene.shownAir = light to weather
+        scene.changes++
+        sky = true
     }
-    LaunchedEffect(scene, map, activity) {
-        if (scene == null) return@LaunchedEffect
-        val parts = withContext(Dispatchers.Default) { goalParts(map, activity) }
-        scene.showGoals(parts)
-        snapshotFlow { goal }.collect(scene::markGoal)
+    LaunchedEffect(scene, map, sky) {
+        // Another place goes dark at once. Another light only when it is ready.
+        if (scene != null && scene.shownMap != map) scene.veil.close()
+        // The map waits for the first sky, so that it never shows under a black one.
+        if (scene == null || !sky) return@LaunchedEffect
+        val world = withContext(Dispatchers.Default) { builtWorld(map) }
+        val (parts, water, pools) = withContext(Dispatchers.Default) { Triple(meshParts(world), waterParts(world), lampParts(world)) }
+        scene.painter.show(parts, water, pools, world.waterLevel, world.mirrorHeight)
+        scene.shownMap = map
+        scene.changes++
+        ready = true
+    }
+    val settled = scene != null && scene.shownMap == map && scene.shownAir == light to weather
+    LaunchedEffect(scene, settled, map, light, weather, scene?.changes) {
+        if (!settled) return@LaunchedEffect
+        // The first picture of a new map takes the longest, so it is drawn while nobody can see it.
+        repeat(2) { withFrameNanos { } }
+        scene?.veil?.open()
+    }
+    LaunchedEffect(scene, map, course, activity, mission, ready) {
+        // A ring on its own in an empty sky would look odd.
+        if (scene == null || !ready) return@LaunchedEffect
+        val parts = withContext(Dispatchers.Default) { goalParts(map, course, activity, mission) }
+        scene.painter.showGoals(parts)
+        snapshotFlow { goal }.collect(scene.painter::markGoal)
     }
     LaunchedEffect(scene, graphics) { scene?.select(graphics) }
     return scene
 }
 
+internal val VeilColor = Color(0xFF101418)
+
+/** Darkens the picture while one map or light makes way for the next, so that nobody sees them jump. */
+internal class Veil {
+    private var shut = true
+    private var lastNanos = 0L
+
+    /** How dark it is now, up to 1. Dark at first, so that the first picture fades in. */
+    var shade by mutableFloatStateOf(1f)
+        private set
+
+    /** Comes back once nothing can be seen any more. */
+    suspend fun close() {
+        shut = true
+        snapshotFlow { shade }.first { it >= 1f }
+    }
+
+    fun open() {
+        shut = false
+    }
+
+    /** [instant] is for the speed test, which has no time for this. */
+    fun frame(nanos: Long, instant: Boolean) {
+        val dt = ((nanos - lastNanos) / 1e9f).coerceIn(0f, 0.05f)
+        lastNanos = nanos
+        val goal = if (shut) 1f else 0f
+        if (shade == goal) return
+        shade = if (instant) goal else if (shut) (shade + dt / CLOSE_S).coerceAtMost(1f) else (shade - dt / OPEN_S).coerceAtLeast(0f)
+    }
+
+    private companion object {
+        const val CLOSE_S = 0.16f
+        const val OPEN_S = 0.4f
+    }
+}
+
 /** Each gate or target of a challenge as the next one, and as one that comes later. */
-internal fun goalParts(map: FlightMap, activity: Activity): List<Pair<MeshPart, MeshPart>> {
+internal fun goalParts(map: FlightMap, course: Course, activity: Activity, mission: Mission = Mission.TUTORIAL): List<Pair<MeshPart?, MeshPart?>> {
     fun both(faces: (Boolean) -> List<WorldFace>) = meshOf(faces(true), castsShadow = true) to meshOf(faces(false), castsShadow = true)
     return when (activity) {
         Activity.FREE -> emptyList()
-        Activity.GATES -> courseOf(map).gates.map { gate -> both { gateFaces(gate, it) } }
+        // One at a time, so that a beginner sees only where to go now.
+        Activity.SCHOOL -> mission.steps.mapIndexed { i, _ -> stepFaces(mission, i)?.let { meshOf(it, castsShadow = true) } to null }
+        Activity.GATES -> course.gates.map { gate -> both { gateFaces(gate, it) } }
+        // The pad at the end is plain to see.
+        Activity.DAILY -> course.gates.map { gate -> both { gateFaces(gate, it) } } + (null to null)
         Activity.LANDING -> {
             val world = builtWorld(map)
-            courseOf(map).targets.map { target -> both { targetFaces(target, it, world::floorAt) } }
+            course.targets.map { target -> both { targetFaces(target, it, world::floorAt) } }
         }
     }
+}
+
+/** What a step of a lesson puts on the map: a ring, a target, or whoever is lost. Null for nothing. */
+internal fun stepFaces(mission: Mission, number: Int): List<WorldFace>? {
+    val steps = mission.steps
+    return when (val step = steps[number]) {
+        is Step.Rise, is Step.Tilt, is Step.Wait -> null
+        // The ring to turn to is the one to fly through next.
+        is Step.Turn -> if (steps.getOrNull(number + 1) is Step.Reach) stepFaces(mission, number + 1).takeIf { steps[number + 1].mark == step.toward } else null
+        is Step.Reach, is Step.Hold -> ringFaces(mission, number)
+        is Step.Look -> if (step.lost != null) lostFaces(step.lost, lostAt(step)) else if (step.from != null) ringFaces(mission, number) else null
+        // The pad is plain to see.
+        is Step.Land -> if (step.onPad) null else targetFaces(step.at, true, builtWorld(mission.map)::floorAt)
+    }
+}
+
+/** The camera looks for the middle of the person, who stands a meter lower. */
+private fun lostAt(step: Step.Look): Spot = if (step.lost == Lost.HIKER) step.at.copy(y = step.at.y - 1f) else step.at
+
+/** Turned so that the way in from the last mark goes straight through. */
+private fun ringFaces(mission: Mission, number: Int): List<WorldFace> {
+    val at = mission.steps[number].mark!!
+    val from = mission.steps.take(number).lastOrNull { it.mark != null && it.mark != at }?.mark ?: Spot(0f, 0f, 0f)
+    val yaw = Math.toDegrees(kotlin.math.atan2((at.x - from.x).toDouble(), (at.z - from.z).toDouble())).toFloat()
+    return gateFaces(Gate(at, yaw), next = true)
 }

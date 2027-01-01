@@ -8,8 +8,7 @@ import kotlin.math.abs
  * Real controller input keeps the screen on.
  * The radio streams centered sticks the whole time it is connected, so a
  * frame is input only when a stick or the wheel is past [DEADZONE].
- * Mode and return-to-home replies repeat on every button poll; only a
- * change counts. A press that already reached the activity is a rising edge.
+ * The mode repeats on every button poll; only a change counts.
  */
 object ScreenStay {
     const val DEADZONE = 0.05f
@@ -44,7 +43,6 @@ object ScreenStay {
     class Hold {
         private var lastInputMs: Long? = null
         private var mode: SpeedMode? = null
-        private var returning: Boolean? = null
 
         /** True when this sample is past the deadzone and the window restarts. */
         fun sticks(axes: Axes, nowMs: Long): Boolean {
@@ -65,16 +63,7 @@ object ScreenStay {
             return true
         }
 
-        /** Same rule as [mode]: a repeated return-to-home value is not input. */
-        fun returnHome(next: Boolean, nowMs: Long): Boolean {
-            val previous = returning
-            returning = next
-            if (previous == null || previous == next) return false
-            mark(nowMs)
-            return true
-        }
-
-        /** Fn or camera-mode rising edge that already reached the activity. */
+        /** A button went down. */
         fun press(nowMs: Long) {
             mark(nowMs)
         }
@@ -82,7 +71,6 @@ object ScreenStay {
         fun clear() {
             lastInputMs = null
             mode = null
-            returning = null
         }
 
         /**

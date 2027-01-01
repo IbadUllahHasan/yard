@@ -31,6 +31,9 @@ class Simulator(val params: PhysicsParams, private val seed: Long = 1L) {
         }
     private var nearby = ObstacleGrid(emptyList())
 
+    /** What drives or sails close to the drone right now. It can be hit, but not landed on. */
+    var moving: List<Obstacle> = emptyList()
+
     /** The land under the map. */
     var ground: Terrain = FlatLand
 
@@ -423,7 +426,7 @@ class Simulator(val params: PhysicsParams, private val seed: Long = 1L) {
         val body = params.bodyRadius()
         val hit = nearby.at(state.x, state.y).firstOrNull {
             it.distance(state.x, state.y, state.z) < body && !isBelow(it, state.z)
-        }
+        } ?: moving.firstOrNull { it.distance(state.x, state.y, state.z) < body }
         if (hit != null) {
             stopAgainst(hit.kind, fromX, fromY, fromZ)
             return
@@ -463,6 +466,18 @@ class Simulator(val params: PhysicsParams, private val seed: Long = 1L) {
         state.altHolding = false
         state.floor = floorUnder(x, y, z)
         accum = 0.0
+    }
+
+    /** Throws the drone off with this speed, east, north and up in m/s. It breaks nothing, and hovers again right after. */
+    fun bounce(east: Double, north: Double, up: Double) {
+        if (crash != null || onGround) return
+        state.vx = east
+        state.vy = north
+        state.vz = up
+        vcmdF = 0.0
+        vcmdR = 0.0
+        state.holding = false
+        state.altHolding = false
     }
 
     /** Whether nothing solid is within [room] of a point, the land and the water included. */
