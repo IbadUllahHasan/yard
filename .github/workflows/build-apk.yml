@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+    # The website and these files are not in the phone app, so a change to them alone releases nothing.
+    paths-ignore:
+      - "web/**"
+      - ".github/**"
   pull_request:
   workflow_dispatch:
 
