@@ -19,7 +19,7 @@ internal class FlightPicture private constructor(context: Context, private val e
 
     /** Where Auto was the last time, so that it does not start with a struggle. */
     private val memory = context.getSharedPreferences("picture", Context.MODE_PRIVATE)
-    private val auto = AutoSharpness(AutoSharpness.STEPS, memory.getInt(AUTO_STEP, 0))
+    private val auto = EvenPicture(start = memory.getInt(AUTO_STEP, 0))
 
     /** For tests, whatever Auto thinks. */
     var forced: Sharpness? = null
@@ -34,7 +34,7 @@ internal class FlightPicture private constructor(context: Context, private val e
 
     /** Which of Auto's pictures this is, from 1, and how many there are. */
     val step: Int get() = auto.step + 1
-    val steps: Int get() = AutoSharpness.STEPS.size
+    val steps: Int get() = EvenPicture.STEPS.size
     private var lastNanos = 0L
     private var firstNanos = 0L
 
@@ -87,7 +87,7 @@ internal class FlightPicture private constructor(context: Context, private val e
 
     companion object {
         // The number goes up when the steps change, because then the old ones mean something else.
-        private const val AUTO_STEP = "auto_step_2"
+        private const val AUTO_STEP = "even_step_1"
         private const val GAP_MS = 10f
         private const val SLOW_GAP_MS = 30f
 
