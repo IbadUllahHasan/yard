@@ -19,7 +19,7 @@ internal class FlightPicture private constructor(context: Context, private val e
 
     /** Where Auto was the last time, so that it does not start with a struggle. */
     private val memory = context.getSharedPreferences("picture", Context.MODE_PRIVATE)
-    private val auto = AutoSharpness(AutoSharpness.STEPS, memory.getInt(AUTO_STEP, 0))
+    private val auto = EvenPicture(AutoSharpness.STEPS, memory.getInt(AUTO_STEP, 0))
 
     /** For tests, whatever Auto thinks. */
     var forced: Sharpness? = null

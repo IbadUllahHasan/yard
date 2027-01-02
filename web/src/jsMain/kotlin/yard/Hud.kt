@@ -68,7 +68,7 @@ internal class Part(val at: HTMLElement) {
 }
 
 /** The readouts and buttons over the flight picture. They look and work as the app's do. */
-internal class Hud(private val model: YardViewModel, private val hands: () -> Hands) {
+internal class Hud(private val model: YardViewModel, private val eye: () -> AircraftState, private val hands: () -> Hands) {
     private val hud = Part("hud")
     private val padName = Part("pad-name")
     private val battery = Part("battery")
@@ -269,7 +269,7 @@ internal class Hud(private val model: YardViewModel, private val hands: () -> Ha
 
     /** At the edge of the picture, toward the pad, when that is out of sight. */
     private fun pointHome(craft: AircraftState, airborne: Boolean) {
-        val eye = model.eye
+        val eye = eye()
         val seen = if (airborne && distanceFromPad(craft) >= NEAR_PAD_METERS) {
             cameraPoint(craft.homeX, 0.02f, craft.homeZ, eye.x, eye.y, eye.z, eye.yawDeg, eye.gimbalDeg)
         } else null
@@ -286,7 +286,7 @@ internal class Hud(private val model: YardViewModel, private val hands: () -> Ha
         val said = if (model.paused) null else model.spoken
         remark.show(said != null)
         val (text, over) = said ?: return
-        val eye = model.eye
+        val eye = eye()
         val seen = cameraPoint(over.x, over.y, over.z, eye.x, eye.y, eye.z, eye.yawDeg, eye.gimbalDeg) ?: return
         val place = remarkPlace(seen, window.innerWidth.toFloat(), window.innerHeight.toFloat(), fovAt(model.zoom), 96f)
         remark.say(text)
