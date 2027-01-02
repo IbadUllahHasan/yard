@@ -22,8 +22,8 @@ The finished website is then in `web/build/site`. It needs a web server, for exa
   and the page that explains them is `#controls` in `index.html`.
 - `src/page/index.html` is the page, with its readouts and buttons.
 
-- `CalmCamera.kt` eases the first-person picture in and out of turns and darkens the edges in fast ones.
-  `EvenPicture.kt` lowers the picture's detail before its movement gets uneven. The app has neither yet.
+- `CalmCamera.kt` keeps the first-person view from swimming: it turns when the stick does, not when the drone has caught up.
+  `Comfort.kt` has the settings for the view. `EvenPicture.kt` gives up detail before smoothness. The app has none of them yet.
 
 ## Trying things
 

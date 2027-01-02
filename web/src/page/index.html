@@ -109,6 +109,11 @@ kbd { font: inherit; font-weight: 700; display: grid; place-items: center; min-w
 #menu .card { width: 260px; background: #101418f2; border-radius: 14px; padding: 16px; display: grid; gap: 8px; text-align: center; }
 h2 { font-size: 21px; font-weight: 700; }
 #menu button { border-radius: 10px; padding: 12px; background: #2a2a2e; font-weight: 600; }
+#menu #menu-view { width: 330px; gap: 12px; }
+.pick { display: flex; gap: 6px; flex-wrap: wrap; text-align: left; }
+.pick span { flex: 1 0 100%; color: #c5d0d8; font-weight: 500; }
+#menu .pick button { flex: 1; padding: 9px; }
+#menu .pick .on { background: #fff; color: #172026; }
 #menu .main { background: #fff; color: #172026; }
 #summary { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: 96vw; background: #101418e6; border: 2px solid #128a45; border-radius: 12px; padding: 14px 24px; display: grid; gap: 9px; text-align: center; justify-items: center; }
 #summary.bad { border-color: #e10600; }
@@ -132,7 +137,7 @@ h2 { font-size: 21px; font-weight: 700; }
   #right { right: 14px; }
   #tilt-box { top: 38%; }
 }
-@media (max-height: 330px) { #menu .card { padding: 10px; gap: 6px; } #menu button { padding: 9px; } }
+@media (max-height: 340px) { #menu #menu-view { gap: 5px; } #menu .pick button { padding: 6px; } #menu .card { padding: 10px; gap: 6px; } #menu button { padding: 9px; } }
 @media (max-width: 359px) { .stick { width: 112px; height: 112px; } }
 </style>
 </head>
@@ -187,13 +192,20 @@ h2 { font-size: 21px; font-weight: 700; }
 </div>
 
 <div id="menu" class="shade" hidden>
-  <div class="card">
+  <div class="card" id="menu-main">
     <h2 id="menu-title"></h2>
     <button class="main" id="menu-on">Keep flying</button>
     <button id="menu-again">Start again</button>
     <button id="menu-controls">Controls</button>
-    <button id="menu-edges"></button>
+    <button id="menu-look">View</button>
     <button id="menu-leave">Main menu</button>
+  </div>
+  <div class="card" id="menu-view" hidden>
+    <h2>View</h2>
+    <div class="pick"><span>View width</span><button id="width-0">Narrow</button><button id="width-1">Medium</button><button id="width-2">Wide</button></div>
+    <div class="pick"><span>Turn speed</span><button id="turn-0">Slow</button><button id="turn-1">Medium</button><button id="turn-2">Fast</button></div>
+    <div class="pick"><span>Darker edges in fast turns</span><button id="edges-0">Off</button><button id="edges-1">On</button></div>
+    <button class="main" id="menu-back">Back</button>
   </div>
 </div>
 

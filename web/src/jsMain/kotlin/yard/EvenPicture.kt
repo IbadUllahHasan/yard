@@ -4,7 +4,7 @@ package yard.drone.app.ui
  * Does on the website what [AutoSharpness] does in the app, but an even picture comes before a sharp one:
  * it goes a step down for fewer late pictures, and waits longer before it tries the step back up.
  */
-internal class EvenPicture(private val steps: List<Sharpness> = AutoSharpness.STEPS, start: Int = 0) {
+internal class EvenPicture(private val steps: List<Sharpness> = STEPS, start: Int = 0) {
     var step = start.coerceIn(0, steps.lastIndex)
         private set
     val now: Sharpness get() = steps[step]
@@ -66,7 +66,8 @@ internal class EvenPicture(private val steps: List<Sharpness> = AutoSharpness.ST
         val failed = sinceRaiseMs < RAISE_TRIAL_MS
         if (failed) patienceMs = (patienceMs * 2f).coerceAtMost(LAST_PATIENCE_MS)
         val light = steps.indexOfFirst { it.plain }
-        val next = (step + count).coerceAtMost(if (light > step) light else steps.lastIndex)
+        // After a failed try it goes back to where it ran well.
+        val next = (step + if (failed) 1 else count).coerceAtMost(if (light > step) light else steps.lastIndex)
         if (steps[next].plain && !now.plain && failed) staysPlain = true
         step = next
         settleMs = CHANGE_MS
@@ -88,27 +89,35 @@ internal class EvenPicture(private val steps: List<Sharpness> = AutoSharpness.ST
         return true
     }
 
-    private companion object {
-        const val WINDOW_MS = 1_000f
+    companion object {
+        /**
+         * The app goes down to 30 pictures a second while the picture is still rich. In first person that is hard on
+         * the eyes, so here everything else is given up first, and 30 is only for devices that cannot do more at all.
+         */
+        val STEPS = AutoSharpness.STEPS.filter { it.fps == 60 && !it.plain } +
+            listOf(1f, 0.8f, 0.65f).map { AutoSharpness.LIGHTEST.copy(scale = it, fps = 60) } +
+            listOf(0.8f, 0.65f).map { AutoSharpness.LIGHTEST.copy(scale = it) }
+
+        private const val WINDOW_MS = 1_000f
 
         /** At 60 pictures a second they are 17 ms apart, and a missed one makes it 33. */
-        const val LATE = 1.4f
-        const val MANY_LATE = 10
-        const val CALM_SHARE = 0.03f
-        const val ROUGH_SHARE = 0.06f
-        const val BAD_SHARE = 0.15f
-        const val TOO_SLOW = 1.9f
-        const val FAR_TOO_SLOW = 2.8f
-        const val STALLS = 3
-        const val AWAY_MS = 1_000f
-        const val PAUSE_MS = 2_500f
-        const val SETTLE_MS = 1_500f
+        private const val LATE = 1.4f
+        private const val MANY_LATE = 10
+        private const val CALM_SHARE = 0.03f
+        private const val ROUGH_SHARE = 0.06f
+        private const val BAD_SHARE = 0.15f
+        private const val TOO_SLOW = 1.9f
+        private const val FAR_TOO_SLOW = 2.8f
+        private const val STALLS = 3
+        private const val AWAY_MS = 1_000f
+        private const val PAUSE_MS = 2_500f
+        private const val SETTLE_MS = 1_500f
 
         /** The change itself makes a picture or two late. */
-        const val CHANGE_MS = 400f
-        const val PATIENCE_MS = 30_000f
-        const val FASTER_PATIENCE_MS = 60_000f
-        const val LAST_PATIENCE_MS = 240_000f
-        const val RAISE_TRIAL_MS = 6_000f
+        private const val CHANGE_MS = 400f
+        private const val PATIENCE_MS = 30_000f
+        private const val FASTER_PATIENCE_MS = 60_000f
+        private const val LAST_PATIENCE_MS = 240_000f
+        private const val RAISE_TRIAL_MS = 6_000f
     }
 }

@@ -6,66 +6,98 @@ import kotlin.math.exp
 import kotlin.math.hypot
 
 /**
- * What the pilot sees from the drone's own camera, made easier on the eyes. The drone flies as it always does.
- * Only the picture eases in and out of a turn, as a gimbal does, and follows a little behind.
+ * Makes the picture easier on the eyes. The drone flies as it always does.
+ *
+ * The view answers the sticks at once: a drone takes a moment to start and stop turning, and a picture that
+ * turns on after the pilot has let go is what makes people dizzy. So in first person it looks where the drone
+ * will look when that moment is over, and eases in and out only a little.
  */
 internal class CalmCamera {
-    private var shown: AircraftState? = null
+    /** Where the drone was, and where it was shown. */
     private var seen: AircraftState? = null
+    private var shownX = 0f
+    private var shownY = 0f
+    private var shownZ = 0f
 
-    /** How fast the picture turns, in degrees a second. */
+    /** Where the view looked in first person, and how fast it turned, in degrees and degrees a second. */
+    private var looks = false
+    private var yaw = 0f
+    private var tilt = 0f
     private var turnRate = 0f
     private var tiltRate = 0f
 
-    /** How dark the edges are, from 0 to 1. They hide what rushes by there, which is what makes people dizzy. */
+    /** How dark the edges are, from 0 to 1. They hide what rushes by there. */
     var edges = 0f
         private set
 
     /** Whether it has not shown anything yet. */
-    val isNew: Boolean get() = shown == null
+    val isNew: Boolean get() = seen == null
 
-    /** The next flight, or the next look through this camera, starts without easing. */
+    /** What the pilot sees from, and the drone as it is in that picture. */
+    class View(val eye: AircraftState, val craft: AircraftState)
+
+    /** The next flight starts without easing. */
     fun forget() {
-        shown = null
         seen = null
-        turnRate = 0f
-        tiltRate = 0f
-        edges = 0f
+        looks = false
     }
 
-    fun follow(dt: Float, eye: AircraftState): AircraftState {
-        val from = shown
+    /** [eye] is the model's own view. [lagS] is how long the drone takes to follow the stick in a turn. */
+    fun follow(dt: Float, eye: AircraftState, craft: AircraftState, firstPerson: Boolean, lagS: Float): View {
         val before = seen
-        seen = eye
-        if (from == null || before == null || hypot(hypot(eye.x - from.x, eye.z - from.z), eye.y - from.y) > JUMP_METERS) {
-            forget()
-            seen = eye
-            return eye.also { shown = it }
+        seen = craft
+        val jumped = before == null || hypot(hypot(craft.x - shownX, craft.z - shownZ), craft.y - shownY) > JUMP_METERS
+        if (jumped) {
+            shownX = craft.x
+            shownY = craft.y
+            shownZ = craft.z
+            looks = false
+        } else if (dt > 0f) {
+            // The flight is worked out in steps of 2 ms, so a picture gets eight of them or nine, and that shows as a
+            // tremble. Going on at the drone's own speed and only leaning toward where it is takes that out.
+            val moves = craft.x != before!!.x || craft.y != before.y || craft.z != before.z
+            val lean = 1f - exp(-dt / LEAN_S)
+            fun along(from: Float, to: Float, speed: Float) = (from + if (moves) speed * dt else 0f).let { it + (to - it) * lean }
+            shownX = along(shownX, craft.x, craft.vx)
+            shownY = along(shownY, craft.y, craft.vy)
+            shownZ = along(shownZ, craft.z, craft.vz)
         }
-        if (dt <= 0f) return from
-        // The flight is worked out in steps of 2 ms, so a picture gets eight of them or nine, and that shows as a
-        // tremble. Going on at the drone's own speed and only leaning toward where it is takes that out.
-        val moves = eye.x != before.x || eye.y != before.y || eye.z != before.z
-        val lean = 1f - exp(-dt / LEAN_S)
-        fun along(from: Float, to: Float, speed: Float) = (from + if (moves) speed * dt else 0f).let { it + (to - it) * lean }
+        val x = shownX - craft.x
+        val y = shownY - craft.y
+        val z = shownZ - craft.z
+        val placed = craft.copy(x = craft.x + x, y = craft.y + y, z = craft.z + z)
+        if (!firstPerson) {
+            looks = false
+            edges = 0f
+            return View(eye.copy(x = eye.x + x, y = eye.y + y, z = eye.z + z), placed)
+        }
+        val turns = before != null && craft.yawDeg != before.yawDeg
+        look(dt, eye.yawDeg + if (turns) craft.yawRate * lagS else 0f, eye.gimbalDeg)
+        return View(eye.copy(x = eye.x + x, y = eye.y + y, z = eye.z + z, yawDeg = yaw, gimbalDeg = tilt.coerceIn(-90f, 90f)), placed)
+    }
 
-        val turn = ease(wrapped(from.yawDeg - eye.yawDeg), turnRate, 2f / TURN_S, dt)
+    private fun look(dt: Float, toYaw: Float, toTilt: Float) {
+        if (!looks) {
+            looks = true
+            yaw = toYaw
+            tilt = toTilt
+            turnRate = 0f
+            tiltRate = 0f
+            edges = 0f
+            return
+        }
+        if (dt <= 0f) return
+        val turn = ease(wrapped(yaw - toYaw), turnRate, 2f / TURN_S, dt)
+        yaw = toYaw + turn.first
         turnRate = turn.second
-        val tilt = ease(from.gimbalDeg - eye.gimbalDeg, tiltRate, 2f / TILT_S, dt)
-        tiltRate = tilt.second
+        val swing = ease(tilt - toTilt, tiltRate, 2f / TILT_S, dt)
+        tilt = toTilt + swing.first
+        tiltRate = swing.second
 
         val fast = ((abs(turnRate) - CALM_RATE) / (FAST_RATE - CALM_RATE)).coerceIn(0f, 1f)
         val goal = fast * fast * (3f - 2f * fast)
         edges += (goal - edges) * (1f - exp(-dt / if (goal > edges) EDGES_IN_S else EDGES_OUT_S))
         if (goal == 0f && edges < 0.01f) edges = 0f
-
-        return eye.copy(
-            x = along(from.x, eye.x, eye.vx),
-            y = along(from.y, eye.y, eye.vy),
-            z = along(from.z, eye.z, eye.vz),
-            yawDeg = eye.yawDeg + turn.first,
-            gimbalDeg = (eye.gimbalDeg + tilt.first).coerceIn(-90f, 90f),
-        ).also { shown = it }
     }
 
     /** A spring that never swings past its goal. [off] is how far from the goal it is. Gives the next distance and speed. */
@@ -81,8 +113,8 @@ internal class CalmCamera {
     }
 
     private companion object {
-        /** How far the picture is behind in a steady turn, in seconds. */
-        const val TURN_S = 0.16f
+        /** How long the view takes to ease into a turn. More than this feels like it swims. */
+        const val TURN_S = 0.08f
 
         /** One notch of the mouse wheel is a jump of 5 degrees without this. */
         const val TILT_S = 0.14f

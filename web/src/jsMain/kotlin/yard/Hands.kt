@@ -96,22 +96,26 @@ internal class Keys {
 
     fun axes(dt: Float): Axes {
         climb = ease(climb, KeyJob.UP, KeyJob.DOWN, dt)
-        turn = ease(turn, KeyJob.TURN_RIGHT, KeyJob.TURN_LEFT, dt)
+        turn = ease(turn, KeyJob.TURN_RIGHT, KeyJob.TURN_LEFT, dt, TURN_PUSH_S, TURN_BACK_S)
         forward = ease(forward, KeyJob.FORWARD, KeyJob.BACK, dt)
         side = ease(side, KeyJob.RIGHT, KeyJob.LEFT, dt)
         return Axes(leftX = turn, leftY = climb, rightX = side, rightY = forward, wheel = 0f)
     }
 
-    private fun ease(now: Float, more: KeyJob, less: KeyJob, dt: Float): Float {
+    private fun ease(now: Float, more: KeyJob, less: KeyJob, dt: Float, pushS: Float = PUSH_S, backS: Float = BACK_S): Float {
         val goal = (if (more in down) 1f else 0f) - (if (less in down) 1f else 0f)
         // Letting go, and turning back, has to be quicker than pushing.
-        val step = dt / if (goal == 0f || goal * now < 0f) BACK_S else PUSH_S
+        val step = dt / if (goal == 0f || goal * now < 0f) backS else pushS
         return if (now < goal) min(goal, now + step) else max(goal, now - step)
     }
 
     companion object {
         private const val PUSH_S = 0.4f
         private const val BACK_S = 0.18f
+
+        /** A view that turns late, or turns on after the key is up, makes people dizzy. */
+        private const val TURN_PUSH_S = 0.25f
+        private const val TURN_BACK_S = 0.1f
 
         /** By where a key is, so that W, A, S and D are in the same place on every keyboard. */
         val JOBS = mapOf(

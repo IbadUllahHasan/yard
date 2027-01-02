@@ -1,11 +1,11 @@
 package yard.drone.web
 
 import android.app.Application
-import android.content.Context
 import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.HTMLCanvasElement
 import org.w3c.dom.get
+import yard.drone.app.physics.ParamId
 import yard.drone.app.physics.Wind
 import yard.drone.app.sim.AircraftState
 import yard.drone.app.sim.Activity
@@ -101,7 +101,7 @@ private class Yard(private val files: Files) {
             },
             { picture.painter.showSky(air, Sky.picture(ScenePainter.SKY_SIZE, air), Sky.picture(ScenePainter.REFLECTION_SIZE, air)) },
             { picture.painter.show(meshParts(world), waterParts(world), lampParts(world), world.waterLevel, world.mirrorHeight) },
-            { flight = Flight(model, picture, measures = "fps" in wishes).also { it.hud.see(world) } },
+            { flight = Flight(model, picture, measures = "fps" in wishes || "fps" in document.body!!.classList.value.split(' ')).also { it.hud.see(world) } },
             // The first pictures take the longest, so they are drawn while nobody can see them.
             { flight.draw(window.performance.now()) },
             { flight.draw(window.performance.now() + 50) },
@@ -135,14 +135,13 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
     private val controls = Controls(model) { hands.device }
     private val hands: Hands = Hands(model, find("left"), find("right"), onMain = ::pressMain)
     private val calm = CalmCamera()
+    private val comfort = Comfort(model)
     private val edges = Part("edges")
-    private val edgesButton = Part("menu-edges")
-    private val memory = Application().getSharedPreferences("view", Context.MODE_PRIVATE)
-    private var edgesOn = memory.getBoolean(EDGES, true)
 
-    /** What the pilot sees from. It is the model's own, only calmer. */
+    /** What the pilot sees from, and the drone in that picture. They are the model's own, only calmer. */
     private var eye: AircraftState = model.eye
-    val hud = Hud(model, { eye }) { hands }
+    private var craft: AircraftState = model.aircraft
+    val hud = Hud(model, { eye }, { model.zoom * comfort.zoom }) { hands }
     private var last = 0.0
     private var counted = 0
     private var countedAt = 0.0
@@ -151,10 +150,6 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
         // Nobody should have to guess on their first flight. After that, the menu has it.
         Part("fly").tap { if (controls.seen) fly() else controls.open(then = ::fly) }
         Part("menu-controls").tap { controls.open() }
-        edgesButton.tap {
-            edgesOn = !edgesOn
-            memory.edit().putBoolean(EDGES, edgesOn).apply()
-        }
         meter.show(measures)
         document.addEventListener("visibilitychange", {
             if (document.asDynamic().hidden.unsafeCast<Boolean>()) {
@@ -187,6 +182,7 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
         window.requestAnimationFrame(::frame)
         val dt = if (last == 0.0) 0f else ((ms - last) / 1000).toFloat()
         last = ms
+        comfort.frame()
         hands.frame(dt.coerceIn(0f, 0.05f))
         model.frame(dt)
         // The trial has no settings and no big map. What would open them pauses instead.
@@ -199,15 +195,18 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
         count(ms)
     }
 
-    /** Only the drone's own camera needs this. The one behind it swings softly already. */
     private fun look(dt: Float) {
-        val through = model.screen == Screen.FLIGHT && model.viewFrom == ViewFrom.CAMERA
-        if (!through) calm.forget()
-        if (!through) eye = model.eye else if (!model.paused || calm.isNew) eye = calm.follow(dt.coerceIn(0f, 0.05f), model.eye)
-        val dark = if (edgesOn && through) calm.edges else 0f
+        val flying = model.screen == Screen.FLIGHT
+        val firstPerson = flying && model.viewFrom == ViewFrom.CAMERA
+        if (!flying) calm.forget() else if (!model.paused || calm.isNew) {
+            val lag = model.physicsParams.get(ParamId.TAU_YAW).toFloat()
+            val view = calm.follow(dt.coerceIn(0f, 0.05f), model.eye, model.aircraft, firstPerson, lag)
+            eye = view.eye
+            craft = view.craft
+        }
+        val dark = if (firstPerson && comfort.darkEdges) calm.edges else 0f
         edges.show(dark > 0f)
         edges.style("opacity", "${(dark * 50).roundToInt() / 50f}")
-        edgesButton.say("Darker edges in turns: ${if (edgesOn) "On" else "Off"}")
     }
 
     fun draw(ms: Double) {
@@ -215,10 +214,10 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
         val flying = model.screen == Screen.FLIGHT
         val eye = if (flying) this.eye else tourView(model.map, nanos)
         // From its own camera the drone is not in the picture.
-        val drone = model.aircraft.takeIf { !flying || model.viewFrom == ViewFrom.BEHIND }
+        val drone = (if (flying) craft else model.aircraft).takeIf { !flying || model.viewFrom == ViewFrom.BEHIND }
         picture.draw(
             nanos, eye, model.windSpeed, model.windTowardDeg, drone, model.propSpeed,
-            zoom = if (flying) model.zoom else 1f, life = model.lifeAround(eye), held = model.paused,
+            zoom = (if (flying) model.zoom else 1f) * comfort.zoom, life = model.lifeAround(eye), held = model.paused,
         )
     }
 
@@ -229,9 +228,5 @@ private class Flight(private val model: YardViewModel, private val picture: Flig
         if (countedAt > 0) meter.say("$fps fps, picture ${picture.step} of ${picture.steps}" + if (picture.now.plain) " (light)" else "")
         counted = picture.drawn
         countedAt = ms
-    }
-
-    private companion object {
-        const val EDGES = "dark_edges"
     }
 }

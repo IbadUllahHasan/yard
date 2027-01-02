@@ -68,7 +68,7 @@ internal class Part(val at: HTMLElement) {
 }
 
 /** The readouts and buttons over the flight picture. They look and work as the app's do. */
-internal class Hud(private val model: YardViewModel, private val eye: () -> AircraftState, private val hands: () -> Hands) {
+internal class Hud(private val model: YardViewModel, private val eye: () -> AircraftState, private val zoom: () -> Float, private val hands: () -> Hands) {
     private val hud = Part("hud")
     private val padName = Part("pad-name")
     private val battery = Part("battery")
@@ -274,7 +274,7 @@ internal class Hud(private val model: YardViewModel, private val eye: () -> Airc
             cameraPoint(craft.homeX, 0.02f, craft.homeZ, eye.x, eye.y, eye.z, eye.yawDeg, eye.gimbalDeg)
         } else null
         val wide = window.innerWidth.toFloat()
-        val place = seen?.let { homeArrow(it, wide, window.innerHeight.toFloat(), fovAt(model.zoom)) }
+        val place = seen?.let { homeArrow(it, wide, window.innerHeight.toFloat(), fovAt(zoom())) }
         arrow.show(place != null)
         if (place == null) return
         val turn = kotlin.math.atan2(place.dirY, place.dirX)
@@ -288,7 +288,7 @@ internal class Hud(private val model: YardViewModel, private val eye: () -> Airc
         val (text, over) = said ?: return
         val eye = eye()
         val seen = cameraPoint(over.x, over.y, over.z, eye.x, eye.y, eye.z, eye.yawDeg, eye.gimbalDeg) ?: return
-        val place = remarkPlace(seen, window.innerWidth.toFloat(), window.innerHeight.toFloat(), fovAt(model.zoom), 96f)
+        val place = remarkPlace(seen, window.innerWidth.toFloat(), window.innerHeight.toFloat(), fovAt(zoom()), 96f)
         remark.say(text)
         remark.mark("seen", place.seen)
         remark.style("transform", "translate(${place.tip.x.roundToInt()}px, ${place.tip.y.roundToInt()}px) translate(-50%, -100%)")
