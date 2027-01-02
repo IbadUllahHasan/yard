@@ -76,7 +76,7 @@ class SharedPreferences(name: String) {
 }
 
 open class Context {
-    val filesDir: java.io.File? = null
+    val filesDir: java.io.File? = java.io.File(null, "files")
 
     fun getSharedPreferences(name: String, @Suppress("UNUSED_PARAMETER") mode: Int) = SharedPreferences(name)
 

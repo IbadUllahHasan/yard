@@ -5,6 +5,7 @@ import com.google.android.filament.Engine
 import com.google.android.filament.SwapChain
 import kotlinx.browser.window
 import org.w3c.dom.HTMLCanvasElement
+import org.w3c.files.Blob
 import yard.drone.app.sim.AircraftState
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
@@ -42,6 +43,11 @@ internal class FlightPicture private constructor(context: Context, private val e
     var drawn = 0
         private set
 
+    private var wanted: ((Blob?) -> Unit)? = null
+
+    /** While a video is made, the picture keeps this size. */
+    private var filmed: PictureSize? = null
+
     init {
         apply()
     }
@@ -53,7 +59,7 @@ internal class FlightPicture private constructor(context: Context, private val e
     }
 
     private fun watch(gapMs: Float) {
-        if (forced != null || !auto.frame(gapMs)) return
+        if (forced != null || filmed != null || !auto.frame(gapMs)) return
         memory.edit().putInt(AUTO_STEP, auto.step).apply()
         apply()
     }
@@ -61,7 +67,7 @@ internal class FlightPicture private constructor(context: Context, private val e
     /** See FlightScene.draw in the app. */
     fun draw(
         frameNanos: Long, eye: AircraftState, windSpeed: Float, windTowardDeg: Float, drone: AircraftState?, propSpeed: Float,
-        zoom: Float, life: List<Pose>, held: Boolean,
+        zoom: Float, life: List<Pose>, held: Boolean, ghost: AircraftState? = null, hazy: Boolean = true,
     ) {
         val gapMs = (frameNanos - lastNanos) / 1_000_000f
         if (gapMs < if (now.fps <= 30) SLOW_GAP_MS else GAP_MS) return
@@ -69,21 +75,65 @@ internal class FlightPicture private constructor(context: Context, private val e
         val wide = (canvas.clientWidth * dense).roundToInt()
         val high = (canvas.clientHeight * dense).roundToInt()
         if (wide < 1 || high < 1) return
-        // Held upright, a phone is far higher than it is wide, and the lines that count are the other ones.
-        val size = if (high <= wide) drawnSize(wide, high, if (now.plain) now.scale else 1f)
-        else drawnSize(high, wide, if (now.plain) now.scale else 1f).let { PictureSize(it.height, it.width) }
+        val photo = wanted
+        val size = when {
+            filmed != null -> filmed!!
+            photo != null -> photoSize(wide, high).let { if (fewBytes) PictureSize(it.width / 2, it.height / 2) else it }
+            else -> sizeFor(wide, high)
+        }
         if (canvas.width != size.width) canvas.width = size.width
         if (canvas.height != size.height) canvas.height = size.height
         if (firstNanos == 0L) firstNanos = frameNanos
         val clock = ((frameNanos - firstNanos) / 1_000_000L % 600_000L) / 1000f
-        val shot = Shot(eye, size.width, size.height, windSpeed, windTowardDeg, drone, propSpeed, true, zoom, life, held = held)
+        val shot = Shot(eye, size.width, size.height, windSpeed, windTowardDeg, drone, propSpeed, hazy, zoom, life, ghost, held = held)
+        if (photo != null) painter.use(now.copy(scale = 1f))
         if (!painter.draw(chain, frameNanos, shot, (gapMs / 1000f).coerceIn(0f, 0.1f), clock)) return
         painter.renderer.endFrame()
         drawn++
+        if (photo != null) {
+            wanted = null
+            // The browser copies it before anything else is drawn.
+            canvas.asDynamic().toBlob({ file: Blob? -> photo(file) }, "image/jpeg", 0.92)
+            painter.use(now)
+            // That took a moment, which says nothing about how fast the phone is.
+            lastNanos = 0L
+            return
+        }
         val first = lastNanos == 0L
         lastNanos = frameNanos
-        if (!first) watch(gapMs)
+        // The whole map from above is more work than any flight.
+        if (!first && hazy) watch(gapMs)
     }
+
+    private fun sizeFor(wide: Int, high: Int): PictureSize {
+        val scale = if (now.plain) now.scale else 1f
+        // Held upright, a phone is far higher than it is wide, and the lines that count are the other ones.
+        return if (high <= wide) drawnSize(wide, high, scale) else drawnSize(high, wide, scale).let { PictureSize(it.height, it.width) }
+    }
+
+    /** The next picture once more, as a file, larger and with nothing on it that lies over the flight. */
+    fun photograph(done: (Blob?) -> Unit) {
+        wanted = done
+    }
+
+    /** What the canvas shows from now on, as a video stream, or null where a browser cannot do that. */
+    fun film(fps: Int): dynamic {
+        // Encoders want whole blocks.
+        filmed = filmSize(canvas.width, canvas.height)
+        return try {
+            canvas.asDynamic().captureStream(fps)
+        } catch (_: Throwable) {
+            filmed = null
+            null
+        }
+    }
+
+    fun endFilm() {
+        filmed = null
+    }
+
+    /** A phone with little memory gets smaller photos. */
+    private val fewBytes = (window.navigator.asDynamic().deviceMemory as? Double ?: 4.0) <= 3.0
 
     companion object {
         // The number goes up when the steps change, because then the old ones mean something else.

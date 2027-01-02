@@ -86,7 +86,11 @@ internal class Controls(private val model: YardViewModel, private val device: ()
             listOf(PadJob.TILT_DOWN, PadJob.TILT_UP) to "Tilt the camera",
             listOf(PadJob.SLOWER, PadJob.FASTER) to "Fly slower or faster",
             listOf(PadJob.VIEW) to "Change the view",
+            listOf(PadJob.PHOTO) to "Photo, or start and stop a video",
+            listOf(PadJob.CAPTURE) to "Switch photo and video",
             listOf(PadJob.ZOOM) to "Zoom",
+            listOf(PadJob.MAP) to "Big map",
+            listOf(PadJob.SETTINGS) to "Settings",
             listOf(PadJob.MENU) to "Pause",
         )
     }

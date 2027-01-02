@@ -8,6 +8,8 @@ on:
     paths-ignore:
       - "web/**"
       - ".github/**"
+      - "README.md"
+      - "docs/**"
   pull_request:
   workflow_dispatch:
 

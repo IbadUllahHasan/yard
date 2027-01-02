@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Yard in your browser</title>
-<meta name="claude:search" content="A small drone flight simulator that runs in the browser. The player takes off from a pad in a 3D city and flies freely, with two touch sticks, the keyboard or a gamepad, over streets with cars, people and water. It looks like a camera drone's flying screen, with a small map, a battery and height readings. Also called Yard, a drone sim.">
+<meta name="claude:search" content="A drone flight simulator that runs in the browser. The player flies a camera drone over four 3D maps (homes, a lake, a city and a coast) with two touch sticks, the keyboard or a gamepad. It has a flight school with lessons and stars, gate races, precision landings, a daily challenge, and photos and videos. It looks like a camera drone's flying screen. Also called Yard, a drone sim.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <style>
 * { box-sizing: border-box; margin: 0; }
@@ -16,9 +16,14 @@ button:focus-visible { outline: 2px solid #ffc845; outline-offset: 2px; }
 svg { display: block; }
 #picture { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #veil, #flash { position: absolute; inset: 0; pointer-events: none; }
-#veil { background: #101418; transition: opacity .4s; }
-#veil.open { opacity: 0; }
+#veil { background: #101418; transition: opacity .18s; }
+#veil.open { opacity: 0; transition-duration: .4s; }
+#busy { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #2a2a2e; border-radius: 20px; padding: 9px 18px; white-space: nowrap; z-index: 3; }
 #flash { background: #e10600; opacity: 0; }
+#blink { position: absolute; inset: 0; pointer-events: none; background: #fff; opacity: 0; }
+#no-signal { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(#ffffff14 0 1px, transparent 1px 7px, #ffffff0d 7px 9px, transparent 9px 23px) #181c20e0; animation: lines .6s steps(6) infinite; }
+@keyframes lines { to { background-position-y: 23px; } }
+@media (prefers-reduced-motion: reduce) { #no-signal { animation: none; } }
 
 #loading, #welcome { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 20px; text-align: center; }
 h1 { font-size: 44px; line-height: 1; font-weight: 800; }
@@ -28,9 +33,62 @@ h1 { font-size: 44px; line-height: 1; font-weight: 800; }
 #welcome p { max-width: 430px; font-weight: 500; }
 .main, .plain { border-radius: 24px; padding: 11px 24px; background: #2a2a2e; font-weight: 700; }
 .main { background: #fff; color: #172026; }
-#fly { font-size: 17px; padding: 13px 34px; }
+#welcome .main, #welcome .plain { font-size: 16px; padding: 13px 30px; min-width: 250px; }
+#newcomer { display: grid; gap: 10px; justify-items: center; }
+#welcome a { color: #fff; font-weight: 500; text-underline-offset: 3px; padding: 8px; }
 
-#controls { background: #101418d0; overflow: auto; padding: 14px 16px; }
+#choose { position: absolute; inset: 0; background: linear-gradient(90deg, #101418e0, #101418b3 45%, #10141800 78%); }
+#choose-page { height: 100%; width: min(500px, 100%); padding: 10px 14px 0 max(22px, env(safe-area-inset-left)); display: flex; flex-direction: column; }
+#choose-head { display: flex; align-items: center; gap: 4px; margin-left: -8px; }
+.back { width: 38px; height: 38px; display: grid; place-items: center; }
+.tabs { display: flex; gap: 2px; }
+.tabs button { padding: 9px 10px; white-space: nowrap; border-bottom: 2.5px solid transparent; color: #c5d0d8; }
+.tabs .on { color: #fff; border-color: #fff; }
+#choose-tabs { margin: 0 0 0 -10px; overflow-x: auto; scrollbar-width: none; flex: none; }
+#choose-tabs, #choose-tabs * { touch-action: pan-x; }
+#choose-body, #settings-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#choose-body, #choose-body *, #settings-body, #settings-body * { touch-action: pan-y; }
+#choose-body { padding: 10px 4px 18px 2px; font-weight: 500; }
+#choose-body h3 { font-size: 14px; font-weight: 700; margin: 12px 0 6px; }
+.quiet { color: #c5d0d8; font-size: 12.5px; }
+.gold { color: #ffc845; font-weight: 700; }
+.line { min-height: 2.6em; margin-top: 6px; font-size: 13px; }
+.maps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+.map { background: #101418cc; border: 2px solid transparent; border-radius: 10px; padding: 5px 5px 6px; }
+.map.on { border-color: #fff; }
+.map img { display: block; width: 100%; height: 58px; object-fit: cover; border-radius: 6px; margin-bottom: 4px; pointer-events: none; }
+.choice { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.choice > span { width: 74px; flex: none; color: #c5d0d8; font-weight: 600; }
+.chip { flex: 1; background: #2a2a2e; border-radius: 8px; padding: 8px 6px; font-weight: 600; min-width: 0; }
+.chip.on { background: #fff; color: #172026; }
+.chip[disabled] { color: #9aabba; cursor: default; }
+.missions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.missions .chip { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 9px 10px; text-align: left; }
+.missions small { color: #ffc845; font-size: 12px; white-space: nowrap; }
+.missions .on small { color: #a86a00; }
+.missions [disabled] small { color: #9aabba; }
+.today { display: flex; gap: 16px; align-items: center; background: #101418cc; border-radius: 12px; padding: 14px; }
+.today canvas { width: 150px; height: 150px; border-radius: 8px; flex: none; }
+.today div { display: grid; gap: 5px; }
+.today h3 { margin: 0 !important; font-size: 17px !important; }
+#choose-fly { position: absolute; right: 24px; bottom: 24px; min-width: 190px; font-size: 17px; padding: 13px 24px; }
+
+#settings { position: absolute; inset: 0; background: #0004; z-index: 4; text-shadow: none; }
+#settings-page { position: absolute; right: 0; top: 0; bottom: 0; width: min(340px, 86%); background: #1c1d20f7; display: flex; flex-direction: column; animation: slide .22s ease-out; }
+@keyframes slide { from { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { #settings-page { animation: none; } }
+#settings-head { background: #0d0e10; padding: 8px 14px 0 8px; }
+#settings-head > div:first-child { display: flex; align-items: center; }
+#settings-waits { margin-left: auto; color: #9aabba; font-size: 12px; font-weight: 500; }
+#settings-tabs button { flex: 1; }
+#settings-body { padding: 4px 14px 14px; }
+#settings-body .choice { flex-wrap: wrap; margin-top: 12px; }
+#settings-body .choice > span { width: 100%; }
+#settings-body .quiet { margin-top: 10px; font-weight: 500; }
+.picked { outline: 2.5px solid #ffc845 !important; outline-offset: 2px; }
+
+
+#controls { background: #101418f2; overflow: auto; padding: 14px 16px; }
 #controls * { touch-action: pan-y; }
 #controls .card { margin: auto; display: grid; gap: 16px; justify-items: center; text-align: center; }
 .pairs { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 44px; }
@@ -69,6 +127,43 @@ kbd { font: inherit; font-weight: 700; display: grid; place-items: center; min-w
 
 #landing { z-index: 2; position: absolute; left: 6px; top: 44px; display: grid; gap: 8px; justify-items: start; }
 #land { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 0; }
+#wind { display: flex; align-items: center; gap: 5px; padding-right: 8px; white-space: nowrap; }
+#wind-arrow, #wind-arrow svg { display: block; }
+#more { width: 36px; height: 32px; margin-left: 6px; background: #00000047; border-radius: 11px; display: grid; place-items: center; }
+#run, #step { position: absolute; left: 50%; top: 42px; transform: translateX(-50%); background: #101418cc; border-radius: 7px; padding: 5px 12px; white-space: pre; font-weight: 700; font-variant-numeric: tabular-nums; }
+#step { width: max-content; max-width: min(330px, calc(100vw - 400px)); white-space: normal; text-align: center; padding: 6px 14px; font-weight: 600; }
+#step-count { color: #c5d0d8; font-size: 12px; font-weight: 500; white-space: pre-wrap; }
+#step-hint { color: #ff7a1a; font-weight: 700; }
+#split { margin-left: 12px; color: #4cd07d; }
+#split.behind { color: #ff7a1a; }
+#camera { position: absolute; right: 54px; top: 44px; display: grid; gap: 6px; justify-items: end; }
+#kinds { display: flex; background: #10141866; border-radius: 14px; }
+#kinds button { padding: 5px 12px; border-radius: 14px; }
+#kinds .on { background: #fff; color: #172026; text-shadow: none; }
+#filming { background: #ff3b30; border-radius: 14px; padding: 5px 12px; font-weight: 700; }
+#camera .row { display: flex; align-items: center; gap: 8px; }
+.round { width: 38px; height: 38px; border: 1.5px solid #fff; border-radius: 50%; background: #10141866; font-size: 12px; font-weight: 700; }
+.round.on { background: #fff; color: #172026; text-shadow: none; }
+.round.off { opacity: .45; pointer-events: none; }
+#shutter { width: 46px; height: 46px; border: 2.5px solid #fff; border-radius: 50%; background: #10141866; display: grid; place-items: center; }
+#shutter i { width: 33px; height: 33px; border-radius: 50%; background: #fff; }
+#shutter.video i { background: #ff3b30; }
+#shutter.rolling i { width: 17px; height: 17px; border-radius: 3px; background: #ff3b30; }
+#captured { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: #101418cc; border-radius: 6px; padding: 6px 11px; font-size: 13px; white-space: nowrap; }
+#shots { position: absolute; left: calc(50% - 30px); top: 42px; transform: translateX(-50%); width: max-content; max-width: min(340px, 94vw); background: #101418cc; border-radius: 8px; padding: 7px 10px; text-align: center; font-size: 13px; font-weight: 500; }
+#shots-picks { display: flex; gap: 6px; margin-top: 6px; justify-content: center; }
+#shots-picks button { background: #fff; color: #172026; text-shadow: none; border-radius: 8px; padding: 7px 9px; font-weight: 600; white-space: nowrap; }
+#goal { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+#goal svg { position: absolute; left: -8px; top: -21px; }
+#arrow.to-goal path { fill: #ff7a1a; }
+#big-map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+#marks { position: absolute; inset: 0; width: 100%; height: 100%; }
+#big-map-line { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); background: #101418cc; border-radius: 8px; padding: 7px 14px; white-space: nowrap; }
+#summary-stars { color: #ffc845; font-size: 30px; line-height: 1; }
+#summary-why { color: #c5d0d8; font-size: 13px; font-weight: 500; white-space: pre-wrap; }
+#summary-opened { color: #ffc845; font-weight: 700; }
+#summary div:empty { display: none; }
+#note { white-space: pre-line; }
 #land.off { opacity: .5; pointer-events: none; }
 #land-icon { width: 28px; height: 28px; border: 1.5px solid #fff; border-radius: 50%; background: #0003; display: grid; place-items: center; }
 #land-icon.filled { background: #fff; color: #172026; }
@@ -93,7 +188,7 @@ kbd { font: inherit; font-weight: 700; display: grid; place-items: center; min-w
 #tilt-knob { position: absolute; left: 13px; width: 18px; height: 18px; margin-top: -9px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #10141866; }
 
 #readings { position: absolute; left: 10px; bottom: 8px; display: flex; align-items: center; gap: 8px; font-weight: 700; }
-#map { width: 104px; height: 70px; border-radius: 6px; }
+#map { cursor: pointer; width: 104px; height: 70px; border-radius: 6px; }
 #readings dl { display: grid; grid-template-columns: 16px auto auto; gap: 4px 8px; align-items: center; font-variant-numeric: tabular-nums; }
 #cross { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px; pointer-events: none;
   background: linear-gradient(#ffffffe6, #ffffffe6) 50% 50% / 1.5px 100% no-repeat, linear-gradient(#ffffffe6, #ffffffe6) 50% 50% / 100% 1.5px no-repeat; }
@@ -104,7 +199,7 @@ kbd { font: inherit; font-weight: 700; display: grid; place-items: center; min-w
 #note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max-content; max-width: min(320px, 90vw); background: #101418cc; border-radius: 8px; padding: 10px 14px; text-align: center; }
 #note .main { margin-top: 8px; }
 
-.shade { position: absolute; inset: 0; display: grid; place-items: center; background: #0009; }
+.shade { z-index: 3; position: absolute; inset: 0; display: grid; place-items: center; background: #0009; }
 #menu .card { width: 260px; background: #101418f2; border-radius: 14px; padding: 16px; display: grid; gap: 8px; text-align: center; }
 h2 { font-size: 21px; font-weight: 700; }
 #menu button { border-radius: 10px; padding: 12px; background: #2a2a2e; font-weight: 600; }
@@ -126,6 +221,14 @@ h2 { font-size: 21px; font-weight: 700; }
   #sideways { display: block; }
   #top { flex-wrap: wrap; }
   #landing { top: 76px; }
+  #camera { top: 76px; right: 12px; }
+  #run, #shots { top: 186px; left: 50%; }
+  #step { top: 186px; max-width: 92vw; }
+  #choose { background: #101418b3; }
+  #choose-page { padding-bottom: 84px; padding-right: 18px; }
+  #choose-fly { left: 22px; right: 22px; bottom: 18px; }
+  .today { align-items: start; }
+  .today canvas { width: 112px; height: 112px; }
   .stick { bottom: 100px; }
   #left { left: 14px; }
   #right { right: 14px; }
@@ -139,7 +242,10 @@ h2 { font-size: 21px; font-weight: 700; }
 <div id="veil"></div>
 
 <div id="hud" hidden>
+  <div id="no-signal"></div>
+  <div id="blink"></div>
   <div id="cross"></div>
+  <div id="goal"><svg width="16" height="21"><path d="M8 20 1 1h14z" fill="#ff7a1a" stroke="#1720268c" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
   <div id="arrow"><svg width="22" height="20"><path d="M22 10 0 1v18z" fill="#fff" stroke="#1720268c" stroke-width="1.5"/></svg></div>
   <div id="remark"></div>
   <div id="top">
@@ -148,11 +254,26 @@ h2 { font-size: 21px; font-weight: 700; }
     <span id="meter" hidden>Counting</span>
     <span class="gap"></span>
     <span id="battery"><span id="cell"><div id="charge"></div></span><span id="charge-text"></span></span>
+    <span id="wind">Wind <i id="wind-arrow"><svg width="16" height="16" fill="none" stroke="#fff" stroke-width="2"><path d="M8 14.700V1.500M3.200 6.700 8 1.500l4.800 5.200"/></svg></i> <span id="wind-text"></span></span>
     <button class="mode" id="mode-cine"></button>
     <button class="mode" id="mode-normal"></button>
     <button class="mode" id="mode-sport"></button>
     <button id="view" aria-label="Where you look from"></button>
+    <button id="more" aria-label="Settings"><svg width="18" height="4" fill="#fff"><circle cx="2" cy="2" r="1.700"/><circle cx="9" cy="2" r="1.700"/><circle cx="16" cy="2" r="1.700"/></svg></button>
   </div>
+  <div id="run"><span id="run-text"></span><span id="split"></span></div>
+  <div id="step"><div id="step-count"></div><div id="step-text"></div><div id="step-hint"></div></div>
+  <div id="shots"><div id="shots-text"></div><div id="shots-picks"></div></div>
+  <div id="camera">
+    <span id="filming"></span>
+    <div id="kinds"><button id="kind-photo">Photo</button><button id="kind-video">Video</button></div>
+    <div class="row">
+      <button class="round" id="auto" aria-label="Automatic shots">Auto</button>
+      <button class="round" id="zoom" aria-label="Zoom"></button>
+      <button id="shutter" aria-label="Shutter"><i></i></button>
+    </div>
+  </div>
+  <div id="captured"></div>
   <div id="landing">
     <button id="land"><span id="land-icon"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M7 11.5V2.6M3 6.7l4-4.2 4 4.2"/></svg></span><span id="land-text"></span></button>
     <div id="land-menu">
@@ -167,7 +288,7 @@ h2 { font-size: 21px; font-weight: 700; }
   <div class="stick" id="right"><i></i><b></b></div>
   <div id="tilt-box"><div id="tilt" role="slider" aria-label="Camera tilt"><s style="top:14px"></s><s style="top:85px"></s><s style="top:156px"></s><div id="tilt-knob"></div></div><span id="tilt-text"></span></div>
   <div id="readings">
-    <canvas id="map"></canvas>
+    <canvas id="map" role="button" aria-label="Open the whole map"></canvas>
     <dl>
       <svg width="16" height="16" fill="none" stroke="#fff" stroke-width="1.5"><path d="M2 3.500h12M2 12.500h12M8 11V5M5 7.500l3-3 3 3"/></svg><span id="height"></span><span id="climb"></span>
       <svg width="16" height="16" fill="none" stroke="#fff" stroke-width="1.5"><path d="M3 2.500v11M13 2.500v11M4.500 8h6M8.500 5l3 3-3 3"/></svg><span id="distance"></span><span id="speed"></span>
@@ -176,11 +297,26 @@ h2 { font-size: 21px; font-weight: 700; }
   <div id="note"><div id="note-text"></div><button class="main" id="note-button">Keep flying</button></div>
   <div id="summary" class="card">
     <h2 id="summary-title"></h2>
+    <div id="summary-stars"></div>
+    <div id="summary-why"></div>
+    <div id="summary-opened"></div>
     <dl id="summary-figures"></dl>
     <div id="summary-line"></div>
-    <div class="row"><button class="main" id="summary-on"></button><button class="plain" id="summary-again">Start again</button></div>
+    <div class="row"><button class="main" id="summary-next"></button><button class="main" id="summary-share"></button><button class="main" id="summary-on"></button><button class="plain" id="summary-again">Start again</button><button class="plain" id="summary-change"></button></div>
   </div>
   <div id="flash"></div>
+</div>
+
+<button id="big-map" aria-label="Close the map" hidden><canvas id="marks"></canvas><span id="big-map-line"></span></button>
+
+<div id="settings" hidden>
+  <div id="settings-page">
+    <div id="settings-head">
+      <div><button class="back" id="settings-back" aria-label="Back"><svg width="22" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M18 11H4M10 4l-6 7 6 7"/></svg></button><h2>Settings</h2><span id="settings-waits">The flight waits</span></div>
+      <div class="tabs" id="settings-tabs"></div>
+    </div>
+    <div id="settings-body"></div>
+  </div>
 </div>
 
 <div id="menu" class="shade" hidden>
@@ -188,6 +324,7 @@ h2 { font-size: 21px; font-weight: 700; }
     <h2 id="menu-title"></h2>
     <button class="main" id="menu-on">Keep flying</button>
     <button id="menu-again">Start again</button>
+    <button id="menu-change"></button>
     <button id="menu-controls">Controls</button>
     <button id="menu-leave">Main menu</button>
   </div>
@@ -195,8 +332,23 @@ h2 { font-size: 21px; font-weight: 700; }
 
 <div id="welcome" hidden>
   <h1>Yard</h1>
-  <p>Fly a camera drone through the city.</p>
-  <button class="main" id="fly">Start flying</button>
+  <p>Practise flying. The real drone stays in its bag.</p>
+  <div id="newcomer">
+    <p>Have you flown a drone before?</p>
+    <button class="main" id="learn">New to this? Learn to fly</button>
+    <button class="plain" id="known">I already fly</button>
+  </div>
+  <button class="main" id="start">Start</button>
+  <a href="https://github.com/IbadUllahHasan/yard/releases/latest" target="_blank" rel="noopener">Get the Android app</a>
+</div>
+
+<div id="choose" hidden>
+  <div id="choose-page">
+    <div id="choose-head"><button class="back" id="choose-back" aria-label="Back"><svg width="22" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M18 11H4M10 4l-6 7 6 7"/></svg></button><h2>Choose a flight</h2></div>
+    <div class="tabs" id="choose-tabs"></div>
+    <div id="choose-body"></div>
+  </div>
+  <button class="main" id="choose-fly">Fly</button>
 </div>
 
 <div id="controls" class="shade" hidden>
@@ -232,7 +384,13 @@ h2 { font-size: 21px; font-weight: 700; }
     </div>
     <div class="also" id="also-keys">
       <div><kbd>Space</kbd>Take off or land</div>
-      <div><kbd>Mouse wheel</kbd>Tilt the camera</div>
+      <div><kbd>H</kbd>Return home</div>
+      <div><kbd>Q</kbd><kbd>E</kbd>or the mouse wheel: tilt the camera</div>
+      <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>Slow, normal, fast</div>
+      <div><kbd>V</kbd>Change the view</div>
+      <div><kbd>P</kbd>Photo or video</div>
+      <div><kbd>Z</kbd>Zoom</div>
+      <div><kbd>M</kbd>Big map</div>
       <div><kbd>Esc</kbd>Pause</div>
     </div>
     <div class="also" id="also-touch">
@@ -246,9 +404,11 @@ h2 { font-size: 21px; font-weight: 700; }
   </div>
 </div>
 
+<div id="busy" hidden></div>
+
 <div id="loading">
   <h1>Yard</h1>
-  <p id="loading-text">Getting the city ready</p>
+  <p id="loading-text">Getting Yard ready</p>
   <div id="track"><div id="bar"></div></div>
 </div>
 

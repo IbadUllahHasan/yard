@@ -1,16 +1,47 @@
 package java.io
 
+import kotlinx.browser.window
+
 open class IOException(message: String? = null) : Exception(message)
 
-/** A browser has no files for a page to keep, so there never is one. */
-class File(private val folder: File?, private val name: String) {
-    val isFile = false
+/** A browser has no files for a page to keep, so these are in its small store, as text. */
+class File(folder: File?, name: String) {
+    private val key: String = (folder?.key ?: "yard.file") + "." + name
+    val isFile: Boolean
+        get() = try {
+            window.localStorage.getItem(key) != null
+        } catch (_: Throwable) {
+            false
+        }
 
-    fun mkdirs() = false
+    fun mkdirs() = true
 
-    fun inputStream(): InputStream = throw IOException("There is no file $name")
+    fun inputStream(): InputStream {
+        val packed = window.localStorage.getItem(key) ?: throw IOException("There is no file $key")
+        val raw = try {
+            window.atob(packed)
+        } catch (_: Throwable) {
+            throw IOException("$key cannot be read")
+        }
+        return object : InputStream() {
+            private var at = 0
 
-    fun outputStream(): OutputStream = throw IOException("$name cannot be written")
+            override fun read(): Int = if (at < raw.length) raw[at++].code else throw IOException("$key ends too early")
+        }
+    }
+
+    /** It is there once the stream is closed. */
+    fun outputStream(): OutputStream = object : ByteArrayOutputStream() {
+        override fun close() {
+            val raw = StringBuilder()
+            for (byte in toByteArray()) raw.append((byte.toInt() and 0xFF).toChar())
+            try {
+                window.localStorage.setItem(key, window.btoa(raw.toString()))
+            } catch (_: Throwable) {
+                throw IOException("$key cannot be written")
+            }
+        }
+    }
 }
 
 abstract class InputStream {
@@ -19,9 +50,11 @@ abstract class InputStream {
 
 abstract class OutputStream {
     abstract fun write(value: Int)
+
+    open fun close() = Unit
 }
 
-class ByteArrayOutputStream : OutputStream() {
+open class ByteArrayOutputStream : OutputStream() {
     private val bytes = ArrayList<Byte>()
 
     override fun write(value: Int) {
@@ -65,5 +98,5 @@ class DataOutputStream(private val into: OutputStream) : AutoCloseable {
 
     fun writeFloat(value: Float) = writeInt(value.toBits())
 
-    override fun close() = Unit
+    override fun close() = into.close()
 }
