@@ -20,9 +20,13 @@ val shared = listOf(
 
 /** What it needs from files that are mostly about Android's screens: these and nothing else from them. */
 val excerpts = mapOf(
-    "ui/CameraRoll.kt" to listOf("class PictureSize"),
-    "ui/FlightExtras.kt" to listOf("fun percent", "fun summaryTitle", "fun longestLine", "fun clock", "fun raceClock", "fun startLine"),
-    "ui/FlightScene.kt" to listOf("class CameraAxes", "fun cameraAxes", "fun placeOnCraft"),
+    "ui/BigMap.kt" to listOf("fun reachOf", "fun viewFromAbove", "fun onMap"),
+    "ui/CameraRoll.kt" to listOf("class PictureSize", "fun photoSize", "fun filmSize"),
+    "ui/FlightExtras.kt" to listOf(
+        "fun percent", "fun summaryTitle", "fun longestLine", "fun clock", "fun raceClock", "fun startLine", "fun starReasons", "fun dailyLine", "fun streakLine",
+        "fun bestLine", "YardViewModel.goal", "YardViewModel.goals", "fun splitLine", "fun stepLine",
+    ),
+    "ui/FlightScene.kt" to listOf("class CameraAxes", "fun cameraAxes", "fun placeOnCraft", "fun goalParts", "fun stepFaces", "fun lostAt", "fun ringFaces"),
     "ui/FlightSettings.kt" to listOf("enum class Units", "enum class StickSize"),
     "ui/MapPicture.kt" to listOf("fun seenFromAbove", "class Overhead", "fun pack"),
     "ui/Progress.kt" to listOf("object Progress"),
@@ -30,7 +34,7 @@ val excerpts = mapOf(
     "ui/SettingsMenu.kt" to listOf("enum class SideTab"),
     "ui/SmallMap.kt" to listOf("class MapWindow", "fun mapAround", "class MapGlyph", "fun mapPoint", "class HeadingArrow", "fun headingArrow"),
     "ui/SpeedTest.kt" to listOf("enum class SpeedLevel", "class SpeedResult", "class SpeedRun"),
-    "ui/StartScreens.kt" to listOf("fun tourView", "val TOUR_MS"),
+    "ui/StartScreens.kt" to listOf("fun tourView", "val TOUR_MS", "fun mapLine"),
     "ui/Vibration.kt" to listOf("enum class Buzz"),
     "ui/YardApp.kt" to listOf(
         "val CAMERA_FOV_H_DEGREES", "fun fovAt", "fun crashMessage", "fun returnBlockedMessage", "fun distanceFromPad", "fun modeName",
@@ -75,6 +79,20 @@ val cutExcerpts by tasks.registering {
     }
 }
 
+/** The app's lessons speak of sticks. Words.kt says the same for the keyboard, and has to notice when the app's words change. */
+val checkWords by tasks.registering {
+    val words = file("src/jsMain/kotlin/yard/Words.kt")
+    val code = fileTree(appCode) { include("ui/School.kt", "ui/YardViewModel.kt", "sim/Lesson.kt") }
+    inputs.file(words)
+    inputs.files(code)
+    doLast {
+        val app = code.files.joinToString("\n") { it.readText() }
+        for (known in Regex("(?m)^ +\"(.+)\" to$").findAll(words.readText()).map { it.groupValues[1] }) {
+            check(known in app) { "Words.kt has words for \"$known\", which the app no longer says." }
+        }
+    }
+}
+
 kotlin {
     js(IR) {
         browser()
@@ -114,7 +132,7 @@ val fetchFilament by tasks.registering {
 val site by tasks.registering(Sync::class) {
     group = "build"
     val code = tasks.named("compileProductionExecutableKotlinJs")
-    dependsOn(code)
+    dependsOn(code, checkWords)
     from("src/page")
     from(layout.buildDirectory.dir("compileSync/js/main/productionExecutable/kotlin")) {
         include("yard-web.js")
@@ -125,6 +143,8 @@ val site by tasks.registering(Sync::class) {
         eachFile { path = name }
         includeEmptyDirs = false
     }
+    // What each map looks like, for the cards to choose from.
+    from("../docs/pictures") { include("homes.webp", "lake.webp", "city.webp", "coast.webp") }
     from("../app/src/main/assets") { include("*.filamat", "drone.mesh", "NOTICES.txt") }
     into(layout.buildDirectory.dir("site"))
     doLast {

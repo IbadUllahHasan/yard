@@ -9,6 +9,8 @@
 
 <p align="center">
   <a href="../../releases/latest"><img src="docs/pictures/download.svg" alt="Download for Android" height="60"></a>
+  &nbsp;
+  <a href="https://ibadullahhasan.github.io/yard/"><img src="docs/pictures/browser.svg" alt="Try it in your browser" height="60"></a>
 </p>
 
 <p align="center">

@@ -9,12 +9,14 @@ on:
       - "web/**"
       - "app/src/main/java/**"
       - "app/src/main/assets/**"
+      - "docs/pictures/*.webp"
       - ".github/workflows/website.yml"
   pull_request:
     paths:
       - "web/**"
       - "app/src/main/java/**"
       - "app/src/main/assets/**"
+      - "docs/pictures/*.webp"
       - ".github/workflows/website.yml"
   workflow_dispatch:
 

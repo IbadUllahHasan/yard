@@ -11,15 +11,17 @@ import org.w3c.dom.events.KeyboardEvent
 import yard.drone.app.input.Pad
 import yard.drone.app.input.PadAxis
 import yard.drone.app.protocol.Axes
+import yard.drone.app.sim.SpeedMode
 import yard.drone.app.ui.Screen
 import yard.drone.app.ui.Stage
+import yard.drone.app.ui.ViewFrom
 import yard.drone.app.ui.YardViewModel
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
 /** What a key is for. To change a key, change it in [Keys.JOBS]. */
-internal enum class KeyJob { UP, DOWN, TURN_LEFT, TURN_RIGHT, FORWARD, BACK, LEFT, RIGHT, TAKE_OFF_OR_LAND, MENU }
+internal enum class KeyJob { UP, DOWN, TURN_LEFT, TURN_RIGHT, FORWARD, BACK, LEFT, RIGHT, TILT_UP, TILT_DOWN, TAKE_OFF_OR_LAND, HOME, VIEW, ZOOM, SHUTTER, CINE, NORMAL, SPORT, MAP, MENU }
 
 /** What the pilot flies with. */
 internal enum class Device { KEYS, TOUCH, PAD }
@@ -87,6 +89,7 @@ internal class Keys {
     private var turn = 0f
     private var forward = 0f
     private var side = 0f
+    private var tilt = 0f
 
     fun press(job: KeyJob) = down.add(job)
 
@@ -99,7 +102,8 @@ internal class Keys {
         turn = ease(turn, KeyJob.TURN_RIGHT, KeyJob.TURN_LEFT, dt)
         forward = ease(forward, KeyJob.FORWARD, KeyJob.BACK, dt)
         side = ease(side, KeyJob.RIGHT, KeyJob.LEFT, dt)
-        return Axes(leftX = turn, leftY = climb, rightX = side, rightY = forward, wheel = 0f)
+        tilt = ease(tilt, KeyJob.TILT_UP, KeyJob.TILT_DOWN, dt)
+        return Axes(leftX = turn, leftY = climb, rightX = side, rightY = forward, wheel = tilt)
     }
 
     private fun ease(now: Float, more: KeyJob, less: KeyJob, dt: Float): Float {
@@ -111,7 +115,9 @@ internal class Keys {
 
     companion object {
         private const val PUSH_S = 0.4f
-        private const val BACK_S = 0.18f
+
+        /** Any quicker, and the flight school would take it for a sudden stick move. */
+        private const val BACK_S = 0.25f
 
         /** By where a key is, so that W, A, S and D are in the same place on every keyboard. */
         val JOBS = mapOf(
@@ -123,14 +129,24 @@ internal class Keys {
             "ArrowDown" to KeyJob.BACK,
             "ArrowLeft" to KeyJob.LEFT,
             "ArrowRight" to KeyJob.RIGHT,
+            "KeyQ" to KeyJob.TILT_UP,
+            "KeyE" to KeyJob.TILT_DOWN,
             "Space" to KeyJob.TAKE_OFF_OR_LAND,
+            "KeyH" to KeyJob.HOME,
+            "KeyV" to KeyJob.VIEW,
+            "KeyZ" to KeyJob.ZOOM,
+            "KeyP" to KeyJob.SHUTTER,
+            "Digit1" to KeyJob.CINE,
+            "Digit2" to KeyJob.NORMAL,
+            "Digit3" to KeyJob.SPORT,
+            "KeyM" to KeyJob.MAP,
             "Escape" to KeyJob.MENU,
         )
     }
 }
 
 /** A gamepad as the browser describes it, handed to the app's own setup for gamepads. */
-internal class Pads(private val model: YardViewModel, private val onUse: () -> Unit, private val onGone: () -> Unit, private val onMain: () -> Unit) {
+internal class Pads(private val model: YardViewModel, private val onUse: () -> Unit, private val onGone: () -> Unit) {
     private var index: Int? = null
     private var held = emptySet<Int>()
 
@@ -166,9 +182,17 @@ internal class Pads(private val model: YardViewModel, private val onUse: () -> U
         for (code in held - now) model.onPadKey(code, false)
         for (code in now - held) {
             onUse()
-            if (model.screen != Screen.FLIGHT || model.homeMenu) {
-                if (code == KeyEvent.KEYCODE_BUTTON_A) onMain() else model.onPadKey(code, true)
-            } else model.onPadKey(code, true)
+            // Some pages take every button but the one for the menu. Under the others the flight has the first say.
+            val taken = PadFocus.takesAll && code != KeyEvent.KEYCODE_BUTTON_START
+            if (!taken && model.onPadKey(code, true)) continue
+            when (code) {
+                KeyEvent.KEYCODE_BUTTON_A -> PadFocus.press()
+                KeyEvent.KEYCODE_BUTTON_B -> PadFocus.back()
+                KeyEvent.KEYCODE_DPAD_UP -> PadFocus.move(0, -1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> PadFocus.move(0, 1)
+                KeyEvent.KEYCODE_DPAD_LEFT -> PadFocus.move(-1, 0)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> PadFocus.move(1, 0)
+            }
         }
         held = now
     }
@@ -184,11 +208,14 @@ internal class Pads(private val model: YardViewModel, private val onUse: () -> U
     private companion object {
         val STICKS = listOf(MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ)
 
-        /** The ones for photos, the big map and the settings are left out, because the trial has none of those. */
         val BUTTONS = mapOf(
             0 to KeyEvent.KEYCODE_BUTTON_A,
+            1 to KeyEvent.KEYCODE_BUTTON_B,
             2 to KeyEvent.KEYCODE_BUTTON_X,
             3 to KeyEvent.KEYCODE_BUTTON_Y,
+            4 to KeyEvent.KEYCODE_BUTTON_L1,
+            5 to KeyEvent.KEYCODE_BUTTON_R1,
+            8 to KeyEvent.KEYCODE_BUTTON_SELECT,
             9 to KeyEvent.KEYCODE_BUTTON_START,
             12 to KeyEvent.KEYCODE_DPAD_UP,
             13 to KeyEvent.KEYCODE_DPAD_DOWN,
@@ -199,11 +226,11 @@ internal class Pads(private val model: YardViewModel, private val onUse: () -> U
 }
 
 /** Everything a pilot can fly with here: two sticks on the screen, the keyboard, the mouse wheel and a gamepad. */
-internal class Hands(private val model: YardViewModel, left: HTMLElement, right: HTMLElement, onMain: () -> Unit) {
+internal class Hands(private val model: YardViewModel, left: HTMLElement, right: HTMLElement) {
     private val leftStick = Stick(left)
     private val rightStick = Stick(right)
     private val keys = Keys()
-    private val pads = Pads(model, onUse = { device = Device.PAD }, onGone = { device = usual }, onMain)
+    private val pads = Pads(model, onUse = { device = Device.PAD }, onGone = { device = usual })
 
     private val usual = if (window.matchMedia("(pointer: coarse)").matches) Device.TOUCH else Device.KEYS
 
@@ -232,13 +259,30 @@ internal class Hands(private val model: YardViewModel, left: HTMLElement, right:
         if (event.ctrlKey || event.metaKey || event.altKey) return
         device = Device.KEYS
         if (job == KeyJob.MENU) {
-            if (!event.repeat && model.summary == null) if (model.homeMenu) model.closeHomeMenu() else model.openHomeMenu()
+            if (event.repeat || model.screen != Screen.FLIGHT) return
+            if (model.mapOpen) model.toggleMap() else if (model.sidebarOpen) model.closeSidebar() else if (model.homeMenu) model.closeHomeMenu() else model.openHomeMenu()
+            return
+        }
+        if (job == KeyJob.MAP && (flying || model.mapOpen)) {
+            if (!event.repeat && model.summary == null) model.toggleMap()
             return
         }
         if (!flying) return
         // Or the page would scroll, and Space would press the last button once more.
         event.preventDefault()
-        if (job != KeyJob.TAKE_OFF_OR_LAND) keys.press(job) else if (!event.repeat) upOrDown()
+        if (job in HELD) keys.press(job) else if (!event.repeat) press(job)
+    }
+
+    private fun press(job: KeyJob) = when (job) {
+        KeyJob.TAKE_OFF_OR_LAND -> upOrDown()
+        KeyJob.HOME -> model.toggleReturnHome()
+        KeyJob.VIEW -> model.selectView(if (model.viewFrom == ViewFrom.CAMERA) ViewFrom.BEHIND else ViewFrom.CAMERA)
+        KeyJob.ZOOM -> model.nextZoom()
+        KeyJob.SHUTTER -> model.pressShutter()
+        KeyJob.CINE -> model.selectMode(SpeedMode.CINE)
+        KeyJob.NORMAL -> model.selectMode(SpeedMode.NORMAL)
+        KeyJob.SPORT -> model.selectMode(SpeedMode.SPORT)
+        else -> Unit
     }
 
     private fun onKeyUp(event: Event) {
@@ -249,8 +293,7 @@ internal class Hands(private val model: YardViewModel, left: HTMLElement, right:
 
     /** One key for what the button at the top left offers. */
     private fun upOrDown() = when {
-        model.canKeepFlying -> model.keepGoing()
-        model.summary != null -> model.reset()
+        model.summary != null -> PadFocus.press()
         model.stage == Stage.PARKED -> model.takeOff()
         model.returnHome -> model.toggleReturnHome()
         model.landsHere -> model.stopLanding()
@@ -275,7 +318,7 @@ internal class Hands(private val model: YardViewModel, left: HTMLElement, right:
                 leftY = if (leftStick.isHeld) leftStick.y else typed.leftY,
                 rightX = if (rightStick.isHeld) rightStick.x else typed.rightX,
                 rightY = if (rightStick.isHeld) rightStick.y else typed.rightY,
-                wheel = 0f,
+                wheel = typed.wheel,
             ),
         )
     }
@@ -287,6 +330,9 @@ internal class Hands(private val model: YardViewModel, left: HTMLElement, right:
     }
 
     private companion object {
+        /** These count for as long as they are held. All others do something once. */
+        val HELD = setOf(KeyJob.UP, KeyJob.DOWN, KeyJob.TURN_LEFT, KeyJob.TURN_RIGHT, KeyJob.FORWARD, KeyJob.BACK, KeyJob.LEFT, KeyJob.RIGHT, KeyJob.TILT_UP, KeyJob.TILT_DOWN)
+
         /** One notch of a mouse wheel is 100 pixels. */
         const val DEGREES_PER_PIXEL = 0.05f
     }
